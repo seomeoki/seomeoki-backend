@@ -22,11 +22,12 @@ public class SeoRepository {
         this.jdbc = jdbc;
     }
 
+    // 레시피는 한 줄 소개를 미리보기 설명으로 쓴다
     public Optional<Source> post(long id) {
         return jdbc.sql("""
-                        select p.title, p.body,
+                        select p.title, coalesce(rd.summary, p.body) as body,
                                (select i.url from post_images i where i.post_id = p.id order by i.sort_order limit 1) as image
-                        from posts p
+                        from posts p left join recipe_details rd on rd.post_id = p.id
                         where p.id = :id and p.status = 'PUBLISHED'
                         """)
                 .param("id", id)
