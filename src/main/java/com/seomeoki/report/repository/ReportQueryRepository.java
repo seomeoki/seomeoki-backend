@@ -25,12 +25,13 @@ public class ReportQueryRepository {
     public List<ReportResponse> findPage(ReportStatus status, int cursorPriority, long cursorId, int limit) {
         return jdbc.sql("""
                         select r.*, u.nickname as reporter_nickname,
-                               coalesce(p.title, w.title, tu.nickname) as target_title, w.slug as target_slug
+                               coalesce(p.title, w.title, tu.nickname, left(c.body, 50)) as target_title, w.slug as target_slug
                         from reports r
                         join users u on u.id = r.reporter_id
                         left join posts p on r.target_type = 'POST' and p.id = r.target_id
                         left join wiki_documents w on r.target_type = 'WIKI' and w.id = r.target_id
                         left join users tu on r.target_type = 'USER' and tu.id = r.target_id
+                        left join comments c on r.target_type = 'COMMENT' and c.id = r.target_id
                         where r.status = :status
                           and (%1$s > :cp or (%1$s = :cp and r.id < :cid))
                         order by %1$s, r.id desc

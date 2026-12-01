@@ -1,5 +1,6 @@
 package com.seomeoki.report.service;
 
+import com.seomeoki.comment.service.CommentService;
 import com.seomeoki.common.ApiException;
 import com.seomeoki.common.CursorPage;
 import com.seomeoki.notification.NotificationTargetType;
@@ -34,16 +35,18 @@ public class ReportService {
     private final PostService postService;
     private final WikiService wikiService;
     private final UserService userService;
+    private final CommentService commentService;
     private final NotificationService notificationService;
 
     public ReportService(ReportRepository reportRepository, ReportQueryRepository queryRepository,
             PostService postService, WikiService wikiService, UserService userService,
-            NotificationService notificationService) {
+            CommentService commentService, NotificationService notificationService) {
         this.reportRepository = reportRepository;
         this.queryRepository = queryRepository;
         this.postService = postService;
         this.wikiService = wikiService;
         this.userService = userService;
+        this.commentService = commentService;
         this.notificationService = notificationService;
     }
 
@@ -98,7 +101,13 @@ public class ReportService {
         switch (action) {
             case DISMISS, REQUEST_EDIT -> {
             }
-            case HIDE -> postService.hide(postOnly(type, report.getTargetId()));
+            case HIDE -> {
+                if (type == ReportTargetType.COMMENT) {
+                    commentService.hide(report.getTargetId());
+                } else {
+                    postService.hide(postOnly(type, report.getTargetId()));
+                }
+            }
             case DELETE -> postService.delete(postOnly(type, report.getTargetId()));
             case RESTRICT_AUTHOR -> {
                 if (authorId == null) {
@@ -131,9 +140,7 @@ public class ReportService {
                 }
                 yield targetId;
             }
-            // 댓글 서비스가 머지되면 연결한다
-            case COMMENT -> throw new ApiException(HttpStatus.BAD_REQUEST, "REPORT_TARGET_UNSUPPORTED",
-                    "아직 신고할 수 없는 대상입니다");
+            case COMMENT -> commentService.findAuthorId(targetId).orElseThrow(ReportService::targetNotFound);
         };
     }
 
