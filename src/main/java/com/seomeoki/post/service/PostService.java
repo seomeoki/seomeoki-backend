@@ -2,9 +2,16 @@ package com.seomeoki.post.service;
 
 import com.seomeoki.common.ApiException;
 import com.seomeoki.common.CursorPage;
+import com.seomeoki.common.ErrorResponse;
 import com.seomeoki.common.SecretScanner;
+import com.seomeoki.file.service.FileService;
 import com.seomeoki.post.dto.PostCreateRequest;
+import com.seomeoki.follow.service.FollowService;
 import com.seomeoki.post.dto.PostDetailResponse;
+import com.seomeoki.post.dto.PostListQuery;
+import com.seomeoki.post.dto.PostToolRequest;
+import com.seomeoki.post.entity.PostTool;
+import com.seomeoki.post.dto.PostRef;
 import com.seomeoki.post.dto.PostSummaryResponse;
 import com.seomeoki.post.dto.PostUpdateRequest;
 import com.seomeoki.post.entity.Post;
@@ -13,11 +20,18 @@ import com.seomeoki.post.entity.PostType;
 import com.seomeoki.post.entity.Tag;
 import com.seomeoki.post.repository.PostRepository;
 import com.seomeoki.post.repository.TagRepository;
+import com.seomeoki.reaction.repository.ReactionRepository;
+import com.seomeoki.recipe.dto.RecipeRequest;
+import com.seomeoki.recipe.entity.RecipeDetail;
+import com.seomeoki.recipe.service.RecipeService;
+import com.seomeoki.taxonomy.dto.TaxonomyItem;
+import com.seomeoki.taxonomy.service.TaxonomyService;
 import com.seomeoki.user.repository.UserRepository;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -34,39 +48,122 @@ public class PostService {
     private final PostRepository postRepository;
     private final TagRepository tagRepository;
     private final UserRepository userRepository;
+    private final RecipeService recipeService;
+    private final FileService fileService;
+    private final ReactionRepository reactionRepository;
+    private final FollowService followService;
+    private final TaxonomyService taxonomyService;
 
     @Transactional
     public PostDetailResponse create(Long userId, PostCreateRequest req) {
-        // 레시피는 양식 항목이 필요해 레시피 기능에서 따로 받는다
-        if (req.type() == PostType.RECIPE) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "RECIPE_NOT_SUPPORTED", "레시피는 아직 작성할 수 없습니다");
+        boolean recipe = req.type() == PostType.RECIPE;
+        String body = req.body() == null ? "" : req.body();
+        if (!recipe && body.isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "입력값을 확인해 주세요",
+                    List.of(new ErrorResponse.FieldError("body", "공백일 수 없습니다")));
         }
-        checkSecrets(req.title(), req.body(), Boolean.TRUE.equals(req.confirm()));
-        Post post = new Post(userRepository.getReferenceById(userId), req.type(), req.title(), req.body(),
+        checkRecipeAllowed(req.type(), req.recipe());
+        checkTopic(req.topicId());
+        checkImages(req.imageUrls());
+        checkSecrets(req.title(), body, req.recipe(), Boolean.TRUE.equals(req.confirm()));
+        Post post = new Post(userRepository.getReferenceById(userId), req.type(), req.title(), body,
                 req.topicId(), usedRecipe(req.type(), req.usedRecipeId()));
         post.replaceTags(tags(req.tags()));
+        post.replaceTools(tools(req.type(), req.tools() == null ? List.of() : req.tools()));
         post.replaceImages(req.imageUrls() == null ? List.of() : req.imageUrls());
-        return PostDetailResponse.from(postRepository.save(post));
+        postRepository.save(post);
+        RecipeDetail detail = recipe ? recipeService.save(post, req.recipe()) : null;
+        return PostDetailResponse.from(post, detail, toolNames());
+    }
+
+    // 로그인한 회원이면 좋아요와 저장 여부를 함께 담는다
+    @Transactional(readOnly = true)
+    public PostDetailResponse get(Long id, Long viewerId) {
+        Post post = published(id);
+        PostDetailResponse.Viewer viewer = viewerId == null ? null : new PostDetailResponse.Viewer(
+                reactionRepository.exists(ReactionRepository.Kind.LIKE, viewerId, id),
+                reactionRepository.exists(ReactionRepository.Kind.SAVE, viewerId, id));
+        return PostDetailResponse.from(post, recipeOf(post), toolNames()).withViewer(viewer);
     }
 
     @Transactional(readOnly = true)
-    public PostDetailResponse get(Long id) {
-        return PostDetailResponse.from(published(id));
+    public CursorPage<PostSummaryResponse> list(Long viewerId, PostListQuery q) {
+        boolean following = "following".equals(q.feed());
+        if (following && viewerId == null) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "로그인이 필요합니다");
+        }
+        List<Long> authorIds = following ? followService.followeeIds(viewerId) : List.of();
+        if (following && authorIds.isEmpty()) {
+            return new CursorPage<>(List.of(), null);
+        }
+        // in 조건이 비지 않도록 쓰지 않을 때도 값 하나를 넣는다
+        List<Long> authors = following ? authorIds : List.of(-1L);
+        Long topicId = q.topic() == null ? null : topicIdOf(q.topic());
+        Long toolId = q.tool() == null ? null : toolIdOf(q.tool());
+        Limit limit = Limit.of(q.size() + 1);
+        if ("popular".equals(q.sort())) {
+            Integer score = null;
+            Long id = null;
+            if (q.cursor() != null) {
+                String[] parts = q.cursor().split("_");
+                try {
+                    score = Integer.valueOf(parts[0]);
+                    id = Long.valueOf(parts[1]);
+                } catch (RuntimeException e) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CURSOR", "목록 위치가 올바르지 않습니다");
+                }
+            }
+            List<Post> posts = postRepository.findPopular(PostStatus.PUBLISHED, q.type(), topicId, toolId, q.unanswered(),
+                    following, authors, score, id, limit);
+            Map<Long, Integer> scores = posts.stream()
+                    .collect(Collectors.toMap(Post::getId, Post::getPopularityScore));
+            return CursorPage.of(summarize(posts), q.size(), p -> scores.get(p.id()) + "_" + p.id());
+        }
+        Long cursor;
+        try {
+            cursor = q.cursor() == null ? null : Long.valueOf(q.cursor());
+        } catch (NumberFormatException e) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CURSOR", "목록 위치가 올바르지 않습니다");
+        }
+        List<Post> posts = postRepository.findLatest(PostStatus.PUBLISHED, q.type(), topicId, toolId, q.unanswered(),
+                following, authors, cursor, limit);
+        return CursorPage.of(summarize(posts), q.size(), p -> String.valueOf(p.id()));
     }
 
+    // 주소에 쓰는 주제 slug를 id로 바꾼다
+    public Long topicIdOf(String slug) {
+        return taxonomyService.topics().stream().filter(t -> t.slug().equals(slug)).findFirst()
+                .map(TaxonomyItem::id)
+                .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "TOPIC_NOT_FOUND", "주제를 찾을 수 없습니다"));
+    }
+
+    // 검색처럼 id 목록을 먼저 정한 곳에서 쓴다. 게시 상태만, 받은 순서대로 돌려준다
     @Transactional(readOnly = true)
-    public CursorPage<PostSummaryResponse> list(PostType type, Long topicId, boolean unanswered, Long cursor,
-            int size) {
-        List<PostSummaryResponse> fetched = postRepository
-                .findLatest(PostStatus.PUBLISHED, cursor, type, topicId, unanswered, Limit.of(size + 1))
-                .stream().map(PostSummaryResponse::from).toList();
-        return CursorPage.of(fetched, size, p -> String.valueOf(p.id()));
+    public List<PostSummaryResponse> summaries(List<Long> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return summarize(ids.stream()
+                .map(postRepository.findAllWithAuthor(ids, PostStatus.PUBLISHED).stream()
+                        .collect(Collectors.toMap(Post::getId, Function.identity()))::get)
+                .filter(Objects::nonNull)
+                .toList());
+    }
+
+    private List<PostSummaryResponse> summarize(List<Post> posts) {
+        Map<Long, RecipeDetail> recipes = recipeService.findAll(posts.stream()
+                .filter(p -> p.getType() == PostType.RECIPE).map(Post::getId).toList());
+        Map<Long, TaxonomyItem> tools = toolNames();
+        return posts.stream().map(p -> PostSummaryResponse.from(p, recipes.get(p.getId()), tools)).toList();
     }
 
     @Transactional
     public PostDetailResponse update(Long userId, Long id, PostUpdateRequest req) {
         Post post = ownPost(userId, id);
-        checkSecrets(req.title(), req.body(), Boolean.TRUE.equals(req.confirm()));
+        checkRecipeAllowed(post.getType(), req.recipe());
+        checkTopic(req.topicId());
+        checkImages(req.imageUrls());
+        checkSecrets(req.title(), req.body(), req.recipe(), Boolean.TRUE.equals(req.confirm()));
         if (req.title() != null) {
             post.changeTitle(req.title());
         }
@@ -82,11 +179,15 @@ public class PostService {
         if (req.tags() != null) {
             post.replaceTags(tags(req.tags()));
         }
+        if (req.tools() != null) {
+            post.replaceTools(tools(post.getType(), req.tools()));
+        }
         if (req.imageUrls() != null) {
             post.replaceImages(req.imageUrls());
         }
+        RecipeDetail detail = req.recipe() != null ? recipeService.save(post, req.recipe()) : recipeOf(post);
         postRepository.flush();
-        return PostDetailResponse.from(post);
+        return PostDetailResponse.from(post, detail, toolNames());
     }
 
     @Transactional
@@ -117,6 +218,44 @@ public class PostService {
         return postRepository.markAllDeletedByAuthor(authorId, PostStatus.DELETED);
     }
 
+    // 댓글처럼 글에 딸린 기능이 대상 글을 확인할 때 쓴다. 게시 중이 아니면 404
+    @Transactional(readOnly = true)
+    public PostRef publishedRef(Long id) {
+        Post post = published(id);
+        return new PostRef(post.getId(), post.getAuthor().getId(), post.getType(), post.getAcceptedCommentId());
+    }
+
+    @Transactional
+    public void addCommentCount(Long id, int delta) {
+        postRepository.addCommentCount(id, delta);
+    }
+
+    @Transactional
+    public void addLikeCount(Long id, int delta) {
+        postRepository.addLikeCount(id, delta);
+    }
+
+    @Transactional
+    public void addSaveCount(Long id, int delta) {
+        postRepository.addSaveCount(id, delta);
+    }
+
+    // 채택된 댓글이 지워지면 질문을 다시 답변을 기다리는 상태로 돌린다
+    @Transactional
+    public void clearAccepted(Long postId, Long commentId) {
+        postRepository.clearAccepted(postId, commentId);
+    }
+
+    // 질문 작성자만 채택한다. 댓글 확인은 댓글 기능이 먼저 한다
+    @Transactional
+    public void accept(Long userId, Long postId, Long commentId) {
+        Post post = ownPost(userId, postId);
+        if (post.getType() != PostType.QUESTION) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "NOT_QUESTION", "질문 글에서만 답변을 채택할 수 있습니다");
+        }
+        post.accept(commentId);
+    }
+
     @Transactional(readOnly = true)
     public Optional<Long> findAuthorId(Long id) {
         return postRepository.findAuthorId(id);
@@ -143,10 +282,69 @@ public class PostService {
         return post;
     }
 
-    private static void checkSecrets(String title, String body, boolean confirm) {
-        Map<String, String> fields = new HashMap<>();
+    private RecipeDetail recipeOf(Post post) {
+        return post.getType() == PostType.RECIPE ? recipeService.find(post.getId()).orElse(null) : null;
+    }
+
+    private static void checkRecipeAllowed(PostType type, RecipeRequest recipe) {
+        if (recipe != null && type != PostType.RECIPE) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "RECIPE_NOT_ALLOWED", "레시피 양식은 레시피 글에만 넣을 수 있습니다");
+        }
+    }
+
+    // 같은 도구가 두 번 오면 앞의 것만 쓴다. 레시피는 도구가 하나 이상 있어야 한다
+    private List<PostTool> tools(PostType type, List<PostToolRequest> requested) {
+        Map<Long, PostTool> unique = new LinkedHashMap<>();
+        requested.forEach(t -> unique.putIfAbsent(t.toolId(), new PostTool(t.toolId(),
+                t.modelName() == null || t.modelName().isBlank() ? null : t.modelName().strip())));
+        if (type == PostType.RECIPE && unique.isEmpty()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "TOOL_REQUIRED", "레시피는 사용한 도구를 골라야 합니다");
+        }
+        if (!unique.isEmpty()) {
+            taxonomyService.activeTools(unique.keySet());
+        }
+        return List.copyOf(unique.values());
+    }
+
+    private Map<Long, TaxonomyItem> toolNames() {
+        return taxonomyService.tools().stream().collect(Collectors.toMap(TaxonomyItem::id, Function.identity()));
+    }
+
+    // 주소에 쓰는 도구 slug를 id로 바꾼다
+    private Long toolIdOf(String slug) {
+        return taxonomyService.tools().stream().filter(t -> t.slug().equals(slug)).findFirst()
+                .map(TaxonomyItem::id)
+                .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "TOOL_NOT_FOUND", "도구를 찾을 수 없습니다"));
+    }
+
+    private void checkTopic(Long topicId) {
+        if (topicId != null) {
+            taxonomyService.activeTopics(List.of(topicId));
+        }
+    }
+
+    // 이미지는 업로드 주소로 우리 저장소에 올린 것만 받는다
+    private void checkImages(List<String> urls) {
+        if (urls != null && !urls.stream().allMatch(fileService::isStoredImage)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_IMAGE_URL", "업로드한 이미지만 넣을 수 있습니다");
+        }
+    }
+
+    private static void checkSecrets(String title, String body, RecipeRequest recipe, boolean confirm) {
+        Map<String, String> fields = new LinkedHashMap<>();
         fields.put("title", title);
         fields.put("body", body);
+        if (recipe != null) {
+            fields.put("recipe.summary", recipe.summary());
+            fields.put("recipe.prerequisites", recipe.prerequisites());
+            fields.put("recipe.prompt", recipe.prompt());
+            fields.put("recipe.resultText", recipe.resultText());
+            fields.put("recipe.troubleshooting", recipe.troubleshooting());
+            List<String> steps = recipe.steps() == null ? List.of() : recipe.steps();
+            for (int i = 0; i < steps.size(); i++) {
+                fields.put("recipe.steps[" + i + "]", steps.get(i));
+            }
+        }
         SecretScanner.check(fields, confirm);
     }
 

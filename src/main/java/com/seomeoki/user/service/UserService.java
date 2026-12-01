@@ -1,6 +1,7 @@
 package com.seomeoki.user.service;
 
 import com.seomeoki.common.ApiException;
+import com.seomeoki.follow.service.FollowService;
 import com.seomeoki.taxonomy.service.TaxonomyService;
 import com.seomeoki.user.dto.OnboardingRequest;
 import com.seomeoki.user.dto.ProfileResponse;
@@ -26,10 +27,12 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final TaxonomyService taxonomyService;
+    private final FollowService followService;
 
-    public UserService(UserRepository userRepository, TaxonomyService taxonomyService) {
+    public UserService(UserRepository userRepository, TaxonomyService taxonomyService, FollowService followService) {
         this.userRepository = userRepository;
         this.taxonomyService = taxonomyService;
+        this.followService = followService;
     }
 
     public ProfileResponse onboard(Long userId, OnboardingRequest request) {
@@ -37,7 +40,7 @@ public class UserService {
         checkNicknameFree(request.nickname(), userId);
         user.onboard(request.nickname(), taxonomyService.activeTopics(request.topicIds()),
                 taxonomyService.activeTools(request.toolIds()));
-        return ProfileResponse.from(user);
+        return profile(user, userId);
     }
 
     public ProfileResponse updateProfile(Long userId, ProfileUpdateRequest request) {
@@ -61,12 +64,16 @@ public class UserService {
         if (request.toolIds() != null) {
             user.changeTools(taxonomyService.activeTools(request.toolIds()));
         }
-        return ProfileResponse.from(user);
+        return profile(user, userId);
     }
 
     @Transactional(readOnly = true)
-    public ProfileResponse getProfile(String nickname) {
-        return ProfileResponse.from(getByNickname(nickname));
+    public ProfileResponse getProfile(String nickname, Long viewerId) {
+        return profile(getByNickname(nickname), viewerId);
+    }
+
+    private ProfileResponse profile(User user, Long viewerId) {
+        return ProfileResponse.from(user, followService.stats(user.getId(), viewerId));
     }
 
     // 다른 패키지용. 탈퇴하지 않은 회원을 닉네임으로 찾는다
