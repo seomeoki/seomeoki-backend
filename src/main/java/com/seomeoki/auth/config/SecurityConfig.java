@@ -34,8 +34,9 @@ public class SecurityConfig {
                                 "/api/v1/notifications/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/posts/*/copy", "/api/v1/auth/logout").permitAll()
-                        // 제한된 회원도 탈퇴는 할 수 있다
+                        // 제한된 회원도 탈퇴와 알림 읽음 처리는 할 수 있다
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/users/me").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/notifications/read").authenticated()
                         .anyRequest().hasAuthority(CurrentUserFilter.WRITE))
                 // XSRF-TOKEN 쿠키를 X-XSRF-TOKEN 헤더로 돌려받는다
                 .csrf(csrf -> csrf.spa())
