@@ -6,6 +6,7 @@ import com.seomeoki.post.entity.Post;
 import com.seomeoki.post.entity.PostType;
 import com.seomeoki.post.repository.PostRepository;
 import com.seomeoki.search.SearchScope;
+import com.seomeoki.search.dto.EmptySearchQuery;
 import com.seomeoki.search.dto.SearchResponse;
 import com.seomeoki.search.dto.WikiSearchItem;
 import com.seomeoki.search.repository.SearchRepository;
@@ -54,6 +55,11 @@ public class SearchService {
                     + (wiki == null ? 0 : wiki.items().size()));
         }
         return new SearchResponse(query, posts, wiki);
+    }
+
+    @Transactional(readOnly = true)
+    public List<EmptySearchQuery> emptyQueries(int days) {
+        return searchRepository.findEmptyQueries(days);
     }
 
     // 글 카드는 홈 목록과 같은 응답을 쓴다

@@ -1,5 +1,6 @@
 package com.seomeoki.search.repository;
 
+import com.seomeoki.search.dto.EmptySearchQuery;
 import com.seomeoki.search.dto.WikiSearchItem;
 import com.seomeoki.wiki.WikiKind;
 import java.util.List;
@@ -51,6 +52,19 @@ public class SearchRepository {
                 .query((rs, i) -> new WikiSearchItem(rs.getLong("id"), rs.getString("slug"), rs.getString("title"),
                         WikiKind.valueOf(rs.getString("kind")), rs.getString("excerpt"),
                         rs.getTimestamp("updated_at").toInstant()))
+                .list();
+    }
+
+    // 결과 없는 검색어를 많이 찾은 순서로 100개까지
+    public List<EmptySearchQuery> findEmptyQueries(int days) {
+        return jdbc.sql("""
+                        select query, count(*) as cnt, max(created_at) as last_at from search_logs
+                        where result_count = 0 and created_at > now() - make_interval(days => :days)
+                        group by query order by cnt desc, last_at desc limit 100
+                        """)
+                .param("days", days)
+                .query((rs, i) -> new EmptySearchQuery(rs.getString("query"), rs.getLong("cnt"),
+                        rs.getTimestamp("last_at").toInstant()))
                 .list();
     }
 
