@@ -174,6 +174,18 @@ class PostIntegrationTest extends IntegrationTest {
         mvc.perform(get("/api/v1/posts/" + kept)).andExpect(status().isOk());
     }
 
+    @Test
+    void summariesKeepOrderAndSkipUnpublished() throws Exception {
+        Long a = create(author, "{\"type\":\"STORY\",\"title\":\"a\",\"body\":\"b\"}");
+        Long b = create(author, "{\"type\":\"TIP\",\"title\":\"b\",\"body\":\"b\"}");
+        Long c = create(author, "{\"type\":\"STORY\",\"title\":\"c\",\"body\":\"b\"}");
+        postService.hide(b);
+        org.assertj.core.api.Assertions.assertThat(postService.summaries(List.of(c, b, a, 999999L)))
+                .extracting(com.seomeoki.post.dto.PostSummaryResponse::id)
+                .containsExactly(c, a);
+        org.assertj.core.api.Assertions.assertThat(postService.summaries(List.of())).isEmpty();
+    }
+
     private Long create(Long userId, String body) throws Exception {
         String res = mvc.perform(json(post("/api/v1/posts"), userId, body))
                 .andExpect(status().isCreated())
