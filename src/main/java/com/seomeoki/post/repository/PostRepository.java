@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 public interface PostRepository extends JpaRepository<Post, Long> {
@@ -27,4 +28,8 @@ public interface PostRepository extends JpaRepository<Post, Long> {
 
     @Query("select p.author.id from Post p where p.id = :id")
     Optional<Long> findAuthorId(Long id);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update Post p set p.status = :deleted where p.author.id = :authorId and p.status <> :deleted")
+    int markAllDeletedByAuthor(Long authorId, PostStatus deleted);
 }
