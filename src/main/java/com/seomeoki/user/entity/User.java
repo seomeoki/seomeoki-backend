@@ -1,5 +1,7 @@
 package com.seomeoki.user.entity;
 
+import com.seomeoki.taxonomy.entity.Tool;
+import com.seomeoki.taxonomy.entity.Topic;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -7,8 +9,14 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinTable;
+import jakarta.persistence.ManyToMany;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.Set;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -45,6 +53,16 @@ public class User {
     @Column(updatable = false)
     private Instant createdAt;
 
+    @ManyToMany
+    @JoinTable(name = "user_topics", joinColumns = @JoinColumn(name = "user_id"),
+            inverseJoinColumns = @JoinColumn(name = "topic_id"))
+    private Set<Topic> topics = new HashSet<>();
+
+    @ManyToMany
+    @JoinTable(name = "user_tools", joinColumns = @JoinColumn(name = "user_id"),
+            inverseJoinColumns = @JoinColumn(name = "tool_id"))
+    private Set<Tool> tools = new HashSet<>();
+
     public static User newMember() {
         User user = new User();
         user.role = UserRole.MEMBER;
@@ -58,6 +76,37 @@ public class User {
 
     public boolean isWithdrawn() {
         return status == UserStatus.WITHDRAWN;
+    }
+
+    public void onboard(String nickname, Collection<Topic> topics, Collection<Tool> tools) {
+        this.nickname = nickname;
+        changeTopics(topics);
+        changeTools(tools);
+        if (onboardedAt == null) {
+            onboardedAt = Instant.now();
+        }
+    }
+
+    public void changeNickname(String nickname) {
+        this.nickname = nickname;
+    }
+
+    public void changeBio(String bio) {
+        this.bio = bio;
+    }
+
+    public void changeProfileImageUrl(String profileImageUrl) {
+        this.profileImageUrl = profileImageUrl;
+    }
+
+    public void changeTopics(Collection<Topic> topics) {
+        this.topics.clear();
+        this.topics.addAll(topics);
+    }
+
+    public void changeTools(Collection<Tool> tools) {
+        this.tools.clear();
+        this.tools.addAll(tools);
     }
 
     public void changeStatus(UserStatus status) {

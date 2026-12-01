@@ -50,7 +50,7 @@ class PostIntegrationTest extends IntegrationTest {
     void createAndReadPost() throws Exception {
         Long id = create(author, """
                 {"type":"TIP","title":"팁 제목","body":"본문","topicId":7,
-                 "tags":["#claude"," 프롬프트 ","claude"],"imageUrls":["https://img.example/a.png"]}
+                 "tags":["#claude"," 프롬프트 ","claude"],"imageUrls":["http://localhost:8333/seomeoki/images/1/a.png"]}
                 """);
         mvc.perform(get("/api/v1/posts/" + id))
                 .andExpect(status().isOk())
@@ -59,7 +59,7 @@ class PostIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.topicId").value(7))
                 .andExpect(jsonPath("$.tags.length()").value(2))
                 .andExpect(jsonPath("$.tags[0]").value("claude"))
-                .andExpect(jsonPath("$.imageUrls[0]").value("https://img.example/a.png"))
+                .andExpect(jsonPath("$.imageUrls[0]").value("http://localhost:8333/seomeoki/images/1/a.png"))
                 .andExpect(jsonPath("$.likeCount").value(0));
     }
 
@@ -77,9 +77,13 @@ class PostIntegrationTest extends IntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
                 .andExpect(jsonPath("$.fieldErrors.length()").value(2));
-        mvc.perform(json(post("/api/v1/posts"), author, "{\"type\":\"RECIPE\",\"title\":\"t\",\"body\":\"b\"}"))
+        mvc.perform(json(post("/api/v1/posts"), author, "{\"type\":\"STORY\",\"title\":\"t\"}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("RECIPE_NOT_SUPPORTED"));
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("body"));
+        mvc.perform(json(post("/api/v1/posts"), author,
+                        "{\"type\":\"STORY\",\"title\":\"t\",\"body\":\"b\",\"imageUrls\":[\"https://evil.example/a.png\"]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_IMAGE_URL"));
         mvc.perform(json(post("/api/v1/posts"), author,
                         "{\"type\":\"STORY\",\"title\":\"t\",\"body\":\"b\",\"usedRecipeId\":1}"))
                 .andExpect(status().isBadRequest())
@@ -100,29 +104,30 @@ class PostIntegrationTest extends IntegrationTest {
 
     @Test
     void listFiltersAndPagesByCursor() throws Exception {
-        Long topic = System.nanoTime();
+        // 이 테스트만 일상 주제를 쓴다
+        Long topic = 9L;
         Long q1 = create(author, "{\"type\":\"QUESTION\",\"title\":\"q1\",\"body\":\"b\",\"topicId\":" + topic + "}");
         Long s1 = create(author, "{\"type\":\"STORY\",\"title\":\"s1\",\"body\":\"b\",\"topicId\":" + topic + "}");
         Long q2 = create(author, "{\"type\":\"QUESTION\",\"title\":\"q2\",\"body\":\"b\",\"topicId\":" + topic + "}");
 
-        String first = mvc.perform(get("/api/v1/posts").param("topic", topic.toString()).param("size", "2"))
+        String first = mvc.perform(get("/api/v1/posts").param("topic", "daily-life").param("size", "2"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].id").value(q2))
                 .andExpect(jsonPath("$.items[1].id").value(s1))
                 .andExpect(jsonPath("$.nextCursor").value(s1.toString()))
                 .andReturn().getResponse().getContentAsString();
         String cursor = JsonPath.read(first, "$.nextCursor");
-        mvc.perform(get("/api/v1/posts").param("topic", topic.toString()).param("size", "2").param("cursor", cursor))
+        mvc.perform(get("/api/v1/posts").param("topic", "daily-life").param("size", "2").param("cursor", cursor))
                 .andExpect(jsonPath("$.items.length()").value(1))
                 .andExpect(jsonPath("$.items[0].id").value(q1))
                 .andExpect(jsonPath("$.nextCursor").doesNotExist());
 
-        mvc.perform(get("/api/v1/posts").param("topic", topic.toString()).param("type", "QUESTION")
+        mvc.perform(get("/api/v1/posts").param("topic", "daily-life").param("type", "QUESTION")
                         .param("unanswered", "true"))
                 .andExpect(jsonPath("$.items.length()").value(2));
 
         postService.hide(q2);
-        mvc.perform(get("/api/v1/posts").param("topic", topic.toString()))
+        mvc.perform(get("/api/v1/posts").param("topic", "daily-life"))
                 .andExpect(jsonPath("$.items.length()").value(2));
         mvc.perform(get("/api/v1/posts/" + q2)).andExpect(status().isNotFound());
     }
@@ -168,6 +173,18 @@ class PostIntegrationTest extends IntegrationTest {
         org.assertj.core.api.Assertions.assertThat(postService.deleteAllByAuthor(other)).isEqualTo(2);
         mvc.perform(get("/api/v1/posts/" + shown)).andExpect(status().isNotFound());
         mvc.perform(get("/api/v1/posts/" + kept)).andExpect(status().isOk());
+    }
+
+    @Test
+    void summariesKeepOrderAndSkipUnpublished() throws Exception {
+        Long a = create(author, "{\"type\":\"STORY\",\"title\":\"a\",\"body\":\"b\"}");
+        Long b = create(author, "{\"type\":\"TIP\",\"title\":\"b\",\"body\":\"b\"}");
+        Long c = create(author, "{\"type\":\"STORY\",\"title\":\"c\",\"body\":\"b\"}");
+        postService.hide(b);
+        org.assertj.core.api.Assertions.assertThat(postService.summaries(List.of(c, b, a, 999999L)))
+                .extracting(com.seomeoki.post.dto.PostSummaryResponse::id)
+                .containsExactly(c, a);
+        org.assertj.core.api.Assertions.assertThat(postService.summaries(List.of())).isEmpty();
     }
 
     private Long create(Long userId, String body) throws Exception {

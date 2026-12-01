@@ -1,0 +1,131 @@
+package com.seomeoki.user.service;
+
+import com.seomeoki.common.ApiException;
+import com.seomeoki.follow.service.FollowService;
+import com.seomeoki.taxonomy.service.TaxonomyService;
+import com.seomeoki.user.dto.OnboardingRequest;
+import com.seomeoki.user.dto.ProfileResponse;
+import com.seomeoki.user.dto.ProfileUpdateRequest;
+import com.seomeoki.user.entity.User;
+import com.seomeoki.user.entity.UserRole;
+import com.seomeoki.user.entity.UserStatus;
+import com.seomeoki.user.repository.UserRepository;
+import java.util.Collection;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@Transactional
+public class UserService {
+
+    // users 아래 고정 경로와 겹치는 이름
+    private static final Set<String> RESERVED_NICKNAMES = Set.of("me", "recommended", "admin");
+
+    private final UserRepository userRepository;
+    private final TaxonomyService taxonomyService;
+    private final FollowService followService;
+
+    public UserService(UserRepository userRepository, TaxonomyService taxonomyService, FollowService followService) {
+        this.userRepository = userRepository;
+        this.taxonomyService = taxonomyService;
+        this.followService = followService;
+    }
+
+    public ProfileResponse onboard(Long userId, OnboardingRequest request) {
+        User user = getActiveUser(userId);
+        checkNicknameFree(request.nickname(), userId);
+        user.onboard(request.nickname(), taxonomyService.activeTopics(request.topicIds()),
+                taxonomyService.activeTools(request.toolIds()));
+        return profile(user, userId);
+    }
+
+    public ProfileResponse updateProfile(Long userId, ProfileUpdateRequest request) {
+        User user = getActiveUser(userId);
+        if (!user.isOnboarded()) {
+            throw new ApiException(HttpStatus.CONFLICT, "ONBOARDING_REQUIRED", "온보딩을 먼저 마쳐 주세요");
+        }
+        if (request.nickname() != null) {
+            checkNicknameFree(request.nickname(), userId);
+            user.changeNickname(request.nickname());
+        }
+        if (request.bio() != null) {
+            user.changeBio(request.bio().isBlank() ? null : request.bio());
+        }
+        if (request.profileImageUrl() != null) {
+            user.changeProfileImageUrl(request.profileImageUrl().isBlank() ? null : request.profileImageUrl());
+        }
+        if (request.topicIds() != null) {
+            user.changeTopics(taxonomyService.activeTopics(request.topicIds()));
+        }
+        if (request.toolIds() != null) {
+            user.changeTools(taxonomyService.activeTools(request.toolIds()));
+        }
+        return profile(user, userId);
+    }
+
+    @Transactional(readOnly = true)
+    public ProfileResponse getProfile(String nickname, Long viewerId) {
+        return profile(getByNickname(nickname), viewerId);
+    }
+
+    private ProfileResponse profile(User user, Long viewerId) {
+        return ProfileResponse.from(user, followService.stats(user.getId(), viewerId));
+    }
+
+    // 다른 패키지용. 탈퇴하지 않은 회원을 닉네임으로 찾는다
+    @Transactional(readOnly = true)
+    public User getByNickname(String nickname) {
+        return userRepository.findByNicknameAndStatusNot(nickname, UserStatus.WITHDRAWN)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "회원을 찾을 수 없습니다"));
+    }
+
+    // 멘션 알림용. 탈퇴 회원은 빠진다
+    @Transactional(readOnly = true)
+    public Map<String, Long> findIdsByNicknames(Collection<String> nicknames) {
+        if (nicknames.isEmpty()) {
+            return Map.of();
+        }
+        return userRepository.findByNicknameInAndStatusNot(nicknames, UserStatus.WITHDRAWN).stream()
+                .collect(Collectors.toMap(User::getNickname, User::getId));
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isAdmin(Long userId) {
+        return userRepository.findById(userId).map(u -> u.getRole() == UserRole.ADMIN).orElse(false);
+    }
+
+    // 운영 계정 제한. 사유 기록은 호출하는 신고 처리 쪽에서 남긴다
+    public void restrict(Long userId, String reason) {
+        getNotWithdrawn(userId).changeStatus(UserStatus.RESTRICTED);
+    }
+
+    public void unrestrict(Long userId) {
+        getNotWithdrawn(userId).changeStatus(UserStatus.ACTIVE);
+    }
+
+    private User getActiveUser(Long userId) {
+        User user = getNotWithdrawn(userId);
+        if (user.getStatus() != UserStatus.ACTIVE) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "권한이 없습니다");
+        }
+        return user;
+    }
+
+    private User getNotWithdrawn(Long userId) {
+        return userRepository.findById(userId).filter(u -> !u.isWithdrawn())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "회원을 찾을 수 없습니다"));
+    }
+
+    private void checkNicknameFree(String nickname, Long userId) {
+        if (RESERVED_NICKNAMES.contains(nickname.toLowerCase())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "NICKNAME_RESERVED", "쓸 수 없는 닉네임입니다");
+        }
+        if (userRepository.existsByNicknameAndIdNot(nickname, userId)) {
+            throw new ApiException(HttpStatus.CONFLICT, "NICKNAME_TAKEN", "이미 쓰고 있는 닉네임입니다");
+        }
+    }
+}
