@@ -244,6 +244,29 @@ class WikiIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void recentByTopicUsesSourcePostTopics() throws Exception {
+        Long a = newUser(UserRole.MEMBER);
+        long topic = 900000L + (long) (Math.random() * 99999);
+        String first = slug(create(a, "주제 첫 " + unique(), "본문"));
+        String second = slug(create(a, "주제 둘 " + unique(), "본문"));
+        String other = slug(create(a, "주제 밖 " + unique(), "본문"));
+        Long inTopic = newPost(a, "RECIPE", "PUBLISHED");
+        Long unlinkedInTopic = newPost(a, "QUESTION", "PUBLISHED");
+        Long outTopic = newPost(a, "RECIPE", "PUBLISHED");
+        jdbc.update("update posts set topic_id = ? where id in (?, ?)", topic, inTopic, unlinkedInTopic);
+        wikiService.addSource(false, first, inTopic);
+        wikiService.addSource(false, second, inTopic);
+        wikiService.addSource(false, other, outTopic);
+        edit(a, first, "새 본문", 1);
+
+        assertThat(wikiService.recentByTopic(topic, 10)).extracting("slug").containsExactly(first, second);
+        assertThat(wikiService.recentByTopic(topic, 1)).hasSize(1);
+
+        jdbc.update("update posts set status = 'HIDDEN' where id = ?", inTopic);
+        assertThat(wikiService.recentByTopic(topic, 10)).isEmpty();
+    }
+
+    @Test
     void missingDocumentIs404() throws Exception {
         mvc.perform(get("/api/v1/wiki/없는-문서-" + unique()))
                 .andExpect(status().isNotFound())
