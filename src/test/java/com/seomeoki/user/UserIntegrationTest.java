@@ -145,9 +145,9 @@ class UserIntegrationTest extends IntegrationTest {
         userService.restrict(id, "test");
         mvc.perform(post("/api/v1/anything").with(login(id)).with(csrf()))
                 .andExpect(status().isForbidden());
-        // 제한된 회원도 알림 읽음 처리는 보안을 통과한다
+        // 제한된 회원도 알림 읽음 처리는 보안을 통과한다. 알림 기능이 있으면 204, 없으면 404
         mvc.perform(post("/api/v1/notifications/read").with(login(id)).with(csrf()))
-                .andExpect(status().isNotFound());
+                .andExpect(result -> assertThat(result.getResponse().getStatus()).isIn(204, 404));
         userService.unrestrict(id);
         mvc.perform(post("/api/v1/anything").with(login(id)).with(csrf()))
                 .andExpect(status().isNotFound());
