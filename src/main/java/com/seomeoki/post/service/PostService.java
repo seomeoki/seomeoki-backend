@@ -7,6 +7,7 @@ import com.seomeoki.common.SecretScanner;
 import com.seomeoki.file.service.FileService;
 import com.seomeoki.post.dto.PostCreateRequest;
 import com.seomeoki.post.dto.PostDetailResponse;
+import com.seomeoki.post.dto.PostRef;
 import com.seomeoki.post.dto.PostSummaryResponse;
 import com.seomeoki.post.dto.PostUpdateRequest;
 import com.seomeoki.post.entity.Post;
@@ -152,6 +153,34 @@ public class PostService {
     @Transactional
     public int deleteAllByAuthor(Long authorId) {
         return postRepository.markAllDeletedByAuthor(authorId, PostStatus.DELETED);
+    }
+
+    // 댓글처럼 글에 딸린 기능이 대상 글을 확인할 때 쓴다. 게시 중이 아니면 404
+    @Transactional(readOnly = true)
+    public PostRef publishedRef(Long id) {
+        Post post = published(id);
+        return new PostRef(post.getId(), post.getAuthor().getId(), post.getType(), post.getAcceptedCommentId());
+    }
+
+    @Transactional
+    public void addCommentCount(Long id, int delta) {
+        postRepository.addCommentCount(id, delta);
+    }
+
+    // 채택된 댓글이 지워지면 질문을 다시 답변을 기다리는 상태로 돌린다
+    @Transactional
+    public void clearAccepted(Long postId, Long commentId) {
+        postRepository.clearAccepted(postId, commentId);
+    }
+
+    // 질문 작성자만 채택한다. 댓글 확인은 댓글 기능이 먼저 한다
+    @Transactional
+    public void accept(Long userId, Long postId, Long commentId) {
+        Post post = ownPost(userId, postId);
+        if (post.getType() != PostType.QUESTION) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "NOT_QUESTION", "질문 글에서만 답변을 채택할 수 있습니다");
+        }
+        post.accept(commentId);
     }
 
     @Transactional(readOnly = true)

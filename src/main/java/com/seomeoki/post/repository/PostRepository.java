@@ -36,4 +36,12 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update Post p set p.status = :deleted where p.author.id = :authorId and p.status <> :deleted")
     int markAllDeletedByAuthor(Long authorId, PostStatus deleted);
+
+    @Modifying
+    @Query("update Post p set p.commentCount = p.commentCount + :delta where p.id = :id")
+    void addCommentCount(Long id, int delta);
+
+    @Modifying
+    @Query("update Post p set p.acceptedCommentId = null where p.id = :id and p.acceptedCommentId = :commentId")
+    void clearAccepted(Long id, Long commentId);
 }
