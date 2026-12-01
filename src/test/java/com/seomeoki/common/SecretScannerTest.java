@@ -31,6 +31,18 @@ class SecretScannerTest {
     }
 
     @Test
+    void ignoresEnvironmentReferencesAndPlainWords() {
+        assertThat(SecretScanner.scan(String.join("\n",
+                "apiKey: process.env.OPENAI_API_KEY",
+                "token = os.environ.GITHUB_TOKEN_VALUE",
+                "api_key = os.getenv(\"ANTHROPIC_API_KEY_2\")",
+                "password: your_password_goes_here_please",
+                "secret 값은 저장소에 올리지 마세요",
+                "access_key = PLACEHOLDER_ACCESS_KEY_VALUE"))).isEmpty();
+        assertThat(SecretScanner.scan("token = abcdefghij1234567890klmn")).isNotEmpty();
+    }
+
+    @Test
     void checkThrowsUnlessConfirmed() {
         Map<String, String> fields = new HashMap<>();
         fields.put("title", null);
