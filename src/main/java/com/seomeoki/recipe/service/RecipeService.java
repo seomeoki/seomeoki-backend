@@ -68,6 +68,18 @@ public class RecipeService {
         return RecipeResponse.from(recipe);
     }
 
+    @Transactional(readOnly = true)
+    public void checkPublished(Long postId) {
+        published(postId);
+    }
+
+    // 써봤어요를 남길 때 요약 수치를 갱신한다
+    @Transactional
+    public void recordTried(Long postId, Long userId, boolean success) {
+        RecipeDetail recipe = published(postId);
+        recipe.recordTried(success, recipe.getPost().isWrittenBy(userId));
+    }
+
     // 로그인 없이도 기록한다. 기록 실패가 복사를 막지 않도록 프론트엔드는 결과를 기다리지 않는다
     @Transactional
     public void recordCopy(Long postId, Long userId, String visitorKey) {
