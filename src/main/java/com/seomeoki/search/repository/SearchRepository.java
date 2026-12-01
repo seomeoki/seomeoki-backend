@@ -15,21 +15,30 @@ public class SearchRepository {
         this.jdbc = jdbc;
     }
 
-    // 게시 중인 글의 제목, 본문, 태그에서 찾는다. 최신순
-    public List<Long> findPostIds(String pattern, String type, Long topicId, long cursor, int limit) {
+    // 게시 중인 글의 제목, 본문, 태그, 레시피의 한 줄 소개와 프롬프트에서 찾는다. 최신순
+    // 주제와 도구는 글 목록과 같이 slug로 거른다
+    public List<Long> findPostIds(String pattern, String type, String topicSlug, String toolSlug, long cursor,
+            int limit) {
         return jdbc.sql("""
                         select p.id from posts p
                         where p.status = 'PUBLISHED' and p.id < :cursor
                           and (cast(:type as varchar) is null or p.type = :type)
-                          and (cast(:topic as bigint) is null or p.topic_id = :topic)
+                          and (cast(:topic as varchar) is null
+                               or p.topic_id = (select id from topics where slug = :topic))
+                          and (cast(:tool as varchar) is null
+                               or exists (select 1 from post_tools pt join tools tl on tl.id = pt.tool_id
+                                          where pt.post_id = p.id and tl.slug = :tool))
                           and (p.title ilike :pattern or p.body ilike :pattern
                                or exists (select 1 from post_tags pt join tags t on t.id = pt.tag_id
-                                          where pt.post_id = p.id and t.name ilike :pattern))
+                                          where pt.post_id = p.id and t.name ilike :pattern)
+                               or exists (select 1 from recipe_details rd where rd.post_id = p.id
+                                          and (rd.summary ilike :pattern or rd.prompt ilike :pattern)))
                         order by p.id desc limit :limit
                         """)
                 .param("pattern", pattern)
                 .param("type", type)
-                .param("topic", topicId)
+                .param("topic", topicSlug)
+                .param("tool", toolSlug)
                 .param("cursor", cursor)
                 .param("limit", limit)
                 .query(Long.class)
