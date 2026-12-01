@@ -14,6 +14,7 @@ import com.seomeoki.IntegrationTest;
 import com.seomeoki.auth.LoginUser;
 import com.seomeoki.post.service.PostService;
 import com.seomeoki.user.entity.User;
+import com.seomeoki.user.entity.UserStatus;
 import com.seomeoki.user.repository.UserRepository;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -146,6 +147,27 @@ class PostIntegrationTest extends IntegrationTest {
         mvc.perform(get("/api/v1/posts/" + id)).andExpect(status().isNotFound());
         mvc.perform(json(patch("/api/v1/posts/" + id), author, "{\"title\":\"x\"}"))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void withdrawnAuthorIsAnonymousAndPostsCanBeDeletedAll() throws Exception {
+        Long kept = create(author, "{\"type\":\"STORY\",\"title\":\"남김\",\"body\":\"b\"}");
+        Long hidden = create(other, "{\"type\":\"STORY\",\"title\":\"숨김\",\"body\":\"b\"}");
+        Long shown = create(other, "{\"type\":\"TIP\",\"title\":\"게시\",\"body\":\"b\"}");
+        postService.hide(hidden);
+
+        User withdrawn = userRepository.findById(author).orElseThrow();
+        withdrawn.changeStatus(UserStatus.WITHDRAWN);
+        userRepository.save(withdrawn);
+        mvc.perform(get("/api/v1/posts/" + kept))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.author.id").doesNotExist())
+                .andExpect(jsonPath("$.author.nickname").doesNotExist())
+                .andExpect(jsonPath("$.author.withdrawn").value(true));
+
+        org.assertj.core.api.Assertions.assertThat(postService.deleteAllByAuthor(other)).isEqualTo(2);
+        mvc.perform(get("/api/v1/posts/" + shown)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/posts/" + kept)).andExpect(status().isOk());
     }
 
     private Long create(Long userId, String body) throws Exception {

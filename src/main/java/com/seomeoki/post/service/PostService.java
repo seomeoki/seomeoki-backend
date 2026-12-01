@@ -111,6 +111,12 @@ public class PostService {
         find(id).pin(pinned);
     }
 
+    // 탈퇴하며 글 삭제를 고른 회원의 글을 모두 삭제 상태로 바꾼다
+    @Transactional
+    public int deleteAllByAuthor(Long authorId) {
+        return postRepository.markAllDeletedByAuthor(authorId, PostStatus.DELETED);
+    }
+
     @Transactional(readOnly = true)
     public Optional<Long> findAuthorId(Long id) {
         return postRepository.findAuthorId(id);
