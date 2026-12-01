@@ -34,4 +34,23 @@ public class Tool {
     @CreationTimestamp
     @Column(updatable = false)
     private Instant createdAt;
+
+    public Tool(String slug, String name, int sortOrder) {
+        this.slug = slug;
+        this.name = name;
+        this.sortOrder = sortOrder;
+        this.active = true;
+    }
+
+    public void update(String name, Integer sortOrder, Boolean active) {
+        if (name != null) {
+            this.name = name.strip();
+        }
+        if (sortOrder != null) {
+            this.sortOrder = sortOrder;
+        }
+        if (active != null) {
+            this.active = active;
+        }
+    }
 }
