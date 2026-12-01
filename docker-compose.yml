@@ -1,0 +1,26 @@
+# 로컬 개발용 PostgreSQL과 S3 호환 저장소
+name: seomeoki
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: seomeoki
+      POSTGRES_USER: seomeoki
+      POSTGRES_PASSWORD: seomeoki
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  # MinIO 공식 이미지 배포가 중단되어 SeaweedFS의 S3 호환 기능을 쓴다. 로컬에서는 인증 없이 열린다
+  s3:
+    image: chrislusf/seaweedfs:3.97
+    command: server -dir=/data -s3 -s3.port=8333
+    ports:
+      - "8333:8333"
+    volumes:
+      - s3-data:/data
+
+volumes:
+  postgres-data:
+  s3-data:
