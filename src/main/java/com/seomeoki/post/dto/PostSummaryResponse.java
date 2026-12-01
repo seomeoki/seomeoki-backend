@@ -1,0 +1,35 @@
+package com.seomeoki.post.dto;
+
+import com.seomeoki.post.entity.Post;
+import com.seomeoki.post.entity.PostType;
+import com.seomeoki.post.entity.Tag;
+import java.time.Instant;
+import java.util.List;
+
+public record PostSummaryResponse(
+        Long id,
+        PostType type,
+        String title,
+        String excerpt,
+        Long topicId,
+        AuthorResponse author,
+        List<String> tags,
+        String thumbnailUrl,
+        boolean answered,
+        int likeCount,
+        int commentCount,
+        int saveCount,
+        Instant createdAt) {
+
+    private static final int EXCERPT_LENGTH = 150;
+
+    public static PostSummaryResponse from(Post p) {
+        String body = p.getBody();
+        String excerpt = body.length() <= EXCERPT_LENGTH ? body : body.substring(0, EXCERPT_LENGTH);
+        String thumbnail = p.getImageUrls().isEmpty() ? null : p.getImageUrls().getFirst();
+        return new PostSummaryResponse(p.getId(), p.getType(), p.getTitle(), excerpt, p.getTopicId(),
+                AuthorResponse.from(p.getAuthor()), p.getTags().stream().map(Tag::getName).toList(), thumbnail,
+                p.getAcceptedCommentId() != null, p.getLikeCount(), p.getCommentCount(), p.getSaveCount(),
+                p.getCreatedAt());
+    }
+}
