@@ -28,7 +28,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 class RecipeIntegrationTest extends IntegrationTest {
 
     static final String RECIPE = """
-            {"type":"RECIPE","title":"테스트 먼저 쓰게 하기","topicId":3,
+            {"type":"RECIPE","title":"테스트 먼저 쓰게 하기","topicId":3,"tools":[{"toolId":2,"modelName":"Sonnet"}],
              "recipe":{"summary":"한 줄 소개","difficulty":"BEGINNER","devStage":"TEST",
                        "prompt":"이 함수의 테스트를 먼저 써 줘","steps":["실패하는 테스트를 보여 줘","이제 구현해 줘"],
                        "resultText":"테스트가 먼저 나온다"}}
@@ -78,7 +78,7 @@ class RecipeIntegrationTest extends IntegrationTest {
 
     @Test
     void validatesRecipeForm() throws Exception {
-        mvc.perform(json(post("/api/v1/posts"), author, "{\"type\":\"RECIPE\",\"title\":\"t\",\"topicId\":1}"))
+        mvc.perform(json(post("/api/v1/posts"), author, "{\"type\":\"RECIPE\",\"title\":\"t\",\"topicId\":1,\"tools\":[{\"toolId\":1}]}"))
                 .andExpect(jsonPath("$.code").value("RECIPE_REQUIRED"));
         mvc.perform(json(post("/api/v1/posts"), author, RECIPE.replace("\"topicId\":3,", "")))
                 .andExpect(jsonPath("$.code").value("TOPIC_REQUIRED"));
