@@ -80,6 +80,12 @@ public class RecipeService {
         recipe.recordTried(success, recipe.getPost().isWrittenBy(userId));
     }
 
+    // 최근 써봤어요가 연달아 실패했을 때 써봤어요 기능이 부른다
+    @Transactional
+    public void markMayNotWork(Long postId) {
+        published(postId).markMayNotWork();
+    }
+
     // 로그인 없이도 기록한다. 기록 실패가 복사를 막지 않도록 프론트엔드는 결과를 기다리지 않는다
     @Transactional
     public void recordCopy(Long postId, Long userId, String visitorKey) {
