@@ -15,19 +15,20 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     // 이미 있는 알림이면 새 id를 받아 목록 맨 위로 올리고 다시 읽지 않음으로 만든다
     @Modifying
     @Query(value = """
-            insert into notifications (recipient_id, type, actor_id, target_type, target_id)
-            values (:recipientId, :type, :actorId, :targetType, :targetId)
+            insert into notifications (recipient_id, type, actor_id, target_type, target_id, message)
+            values (:recipientId, :type, :actorId, :targetType, :targetId, :message)
             on conflict (recipient_id, type, coalesce(actor_id, 0), target_type, target_id)
-            do update set id = nextval('notifications_id_seq'), read_at = null, created_at = now()
+            do update set id = nextval('notifications_id_seq'), read_at = null, created_at = now(),
+                message = excluded.message
             """, nativeQuery = true)
     void upsert(@Param("recipientId") Long recipientId, @Param("type") String type,
             @Param("actorId") Long actorId, @Param("targetType") String targetType,
-            @Param("targetId") Long targetId);
+            @Param("targetId") Long targetId, @Param("message") String message);
 
     @Query("""
             select new com.seomeoki.notification.dto.NotificationResponse(
                 n.id, n.type, n.actorId, u.nickname, u.profileImageUrl, u.status,
-                n.targetType, n.targetId, n.readAt, n.createdAt)
+                n.targetType, n.targetId, n.message, n.readAt, n.createdAt)
             from Notification n left join User u on u.id = n.actorId
             where n.recipientId = :recipientId and n.id < :cursor
             order by n.id desc

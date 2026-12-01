@@ -65,7 +65,7 @@ public class WikiService {
     public WikiDocumentResponse get(String slug) {
         WikiDocument doc = find(slug);
         RevisionResponse current = revision(doc, doc.getCurrentRevisionNo());
-        return new WikiDocumentResponse(doc.getSlug(), doc.getTitle(), doc.getKind(), doc.isLocked(),
+        return new WikiDocumentResponse(doc.getId(), doc.getSlug(), doc.getTitle(), doc.getKind(), doc.isLocked(),
                 doc.getCurrentRevisionNo(), current.body(), current.editor(), doc.getUpdatedAt(),
                 queryRepository.findSources(doc.getId()));
     }
@@ -138,6 +138,12 @@ public class WikiService {
     @Transactional(readOnly = true)
     public Long getDocumentId(String slug) {
         return find(slug).getId();
+    }
+
+    // 신고 대상 확인용
+    @Transactional(readOnly = true)
+    public boolean exists(Long id) {
+        return documentRepository.existsById(id);
     }
 
     // 운영 API에서 호출한다

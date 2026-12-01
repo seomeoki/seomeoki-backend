@@ -1,0 +1,74 @@
+package com.seomeoki.report.service;
+
+import com.seomeoki.common.ApiException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+// 가입 직후 회원의 하루 글 수와 외부 링크 수를 제한한다. 글 작성 서비스가 저장 전에 호출한다
+// users, posts는 직접 센다. PostService와 서로 부르지 않게 하기 위해서다
+@Service
+public class NewMemberLimitService {
+
+    private static final Pattern LINK = Pattern.compile("https?://\\S+", Pattern.CASE_INSENSITIVE);
+
+    private final JdbcClient jdbc;
+    private final int days;
+    private final int dailyPosts;
+    private final int maxLinks;
+
+    public NewMemberLimitService(JdbcClient jdbc,
+            @Value("${app.new-member.days:7}") int days,
+            @Value("${app.new-member.daily-posts:3}") int dailyPosts,
+            @Value("${app.new-member.max-links:2}") int maxLinks) {
+        this.jdbc = jdbc;
+        this.days = days;
+        this.dailyPosts = dailyPosts;
+        this.maxLinks = maxLinks;
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isNewMember(Long userId) {
+        return jdbc.sql("select count(*) from users where id = :id and created_at > now() - make_interval(days => :days)")
+                .param("id", userId)
+                .param("days", days)
+                .query(Long.class)
+                .single() > 0;
+    }
+
+    // 하루는 최근 24시간이다. 지운 글도 세어 지우고 다시 올리기로 넘지 못하게 한다
+    @Transactional(readOnly = true)
+    public void checkPostAllowed(Long userId, String body) {
+        if (!isNewMember(userId)) {
+            return;
+        }
+        if (countLinks(body) > maxLinks) {
+            throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "NEW_MEMBER_LINK_LIMIT",
+                    "가입 후 " + days + "일 동안은 글마다 외부 링크를 " + maxLinks + "개까지 넣을 수 있습니다");
+        }
+        long today = jdbc.sql("select count(*) from posts where author_id = :id and created_at > now() - interval '1 day'")
+                .param("id", userId)
+                .query(Long.class)
+                .single();
+        if (today >= dailyPosts) {
+            throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "NEW_MEMBER_POST_LIMIT",
+                    "가입 후 " + days + "일 동안은 하루에 글을 " + dailyPosts + "개까지 쓸 수 있습니다. 내일 다시 시도해 주세요");
+        }
+    }
+
+    static int countLinks(String body) {
+        if (body == null) {
+            return 0;
+        }
+        Matcher m = LINK.matcher(body);
+        int count = 0;
+        while (m.find()) {
+            count++;
+        }
+        return count;
+    }
+}

@@ -31,10 +31,17 @@ public class NotificationService {
     @Transactional
     public void notify(Long recipientId, NotificationType type, Long actorId,
             NotificationTargetType targetType, Long targetId) {
+        notify(recipientId, type, actorId, targetType, targetId, null);
+    }
+
+    // message는 신고 조치 사유처럼 알림과 함께 보여 줄 문구
+    @Transactional
+    public void notify(Long recipientId, NotificationType type, Long actorId,
+            NotificationTargetType targetType, Long targetId, String message) {
         if (recipientId == null || Objects.equals(recipientId, actorId)) {
             return;
         }
-        notificationRepository.upsert(recipientId, type.name(), actorId, targetType.name(), targetId);
+        notificationRepository.upsert(recipientId, type.name(), actorId, targetType.name(), targetId, message);
     }
 
     @Transactional
