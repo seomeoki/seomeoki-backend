@@ -11,6 +11,8 @@ import com.seomeoki.post.service.PostService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Pattern;
+import com.seomeoki.post.dto.PostListQuery;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -32,15 +34,19 @@ public class PostController {
 
     private final PostService postService;
 
-    // feed, sort, tool은 팔로우와 인기 점수, 도구 목록이 생긴 뒤 받는다
+    // topic과 tool은 slug
     @GetMapping
-    public CursorPage<PostSummaryResponse> list(
+    public CursorPage<PostSummaryResponse> list(@AuthenticationPrincipal LoginUser loginUser,
+            @RequestParam(defaultValue = "all") @Pattern(regexp = "all|following") String feed,
+            @RequestParam(defaultValue = "latest") @Pattern(regexp = "latest|popular") String sort,
             @RequestParam(required = false) PostType type,
-            @RequestParam(required = false) Long topic,
+            @RequestParam(required = false) String topic,
+            @RequestParam(required = false) String tool,
             @RequestParam(defaultValue = "false") boolean unanswered,
-            @RequestParam(required = false) Long cursor,
+            @RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
-        return postService.list(type, topic, unanswered, cursor, size);
+        return postService.list(loginUser == null ? null : loginUser.id(),
+                new PostListQuery(feed, sort, type, topic, tool, unanswered, cursor, size));
     }
 
     @PostMapping
@@ -51,8 +57,8 @@ public class PostController {
     }
 
     @GetMapping("/{id}")
-    public PostDetailResponse get(@PathVariable Long id) {
-        return postService.get(id);
+    public PostDetailResponse get(@AuthenticationPrincipal LoginUser loginUser, @PathVariable Long id) {
+        return postService.get(id, loginUser == null ? null : loginUser.id());
     }
 
     @PatchMapping("/{id}")

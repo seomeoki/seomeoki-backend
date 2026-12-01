@@ -38,11 +38,11 @@ class SearchIntegrationTest extends IntegrationTest {
 
     @Test
     void findsPostsByTitleBodyAndTagAndWikiTogether() throws Exception {
-        Long byTitle = post("TIP", key + " 제목", "본문", "PUBLISHED", 1L);
-        Long byBody = post("QUESTION", "제목", "앞 " + key + " 뒤", "PUBLISHED", 2L);
-        Long byTag = post("STORY", "제목", "본문", "PUBLISHED", 1L);
+        Long byTitle = post("TIP", key + " 제목", "본문", "PUBLISHED", null);
+        Long byBody = post("QUESTION", "제목", "앞 " + key + " 뒤", "PUBLISHED", null);
+        Long byTag = post("STORY", "제목", "본문", "PUBLISHED", null);
         tag(byTag, key + "태그");
-        post("TIP", key, "숨김 글", "HIDDEN", 1L);
+        post("TIP", key, "숨김 글", "HIDDEN", null);
         wiki(key + " 문서", "위키 본문");
 
         mvc.perform(get("/api/v1/search").param("q", key))
@@ -72,25 +72,46 @@ class SearchIntegrationTest extends IntegrationTest {
     }
 
     @Test
-    void typeAndTopicFilterPostsAndSkipWiki() throws Exception {
-        post("TIP", key, "본문", "PUBLISHED", 1L);
-        Long question = post("QUESTION", key, "본문", "PUBLISHED", 7L);
+    void typeTopicAndToolFilterPostsAndSkipWiki() throws Exception {
+        java.util.Map<String, Object> topic = jdbc.queryForMap("select id, slug from topics where active limit 1");
+        java.util.Map<String, Object> tool = jdbc.queryForMap("select id, slug from tools where active limit 1");
+        post("TIP", key, "본문", "PUBLISHED", null);
+        Long question = post("QUESTION", key, "본문", "PUBLISHED", (Long) topic.get("id"));
+        Long withTool = post("TIP", key, "본문", "PUBLISHED", null);
+        jdbc.update("insert into post_tools (post_id, tool_id) values (?, ?)", withTool, tool.get("id"));
         wiki(key + " 문서", "본문");
 
         mvc.perform(get("/api/v1/search").param("q", key).param("type", "QUESTION"))
                 .andExpect(jsonPath("$.posts.items.length()").value(1))
                 .andExpect(jsonPath("$.posts.items[0].id").value(question))
                 .andExpect(jsonPath("$.wiki").doesNotExist());
-        mvc.perform(get("/api/v1/search").param("q", key).param("topic", "7"))
+        mvc.perform(get("/api/v1/search").param("q", key).param("topic", (String) topic.get("slug")))
                 .andExpect(jsonPath("$.posts.items.length()").value(1))
+                .andExpect(jsonPath("$.posts.items[0].id").value(question))
                 .andExpect(jsonPath("$.wiki").doesNotExist());
+        mvc.perform(get("/api/v1/search").param("q", key).param("tool", (String) tool.get("slug")))
+                .andExpect(jsonPath("$.posts.items.length()").value(1))
+                .andExpect(jsonPath("$.posts.items[0].id").value(withTool))
+                .andExpect(jsonPath("$.posts.items[0].tools[0].slug").value(tool.get("slug")));
+        mvc.perform(get("/api/v1/search").param("q", key).param("topic", "no-such-topic"))
+                .andExpect(jsonPath("$.posts.items.length()").value(0));
+    }
+
+    @Test
+    void findsRecipeSummaryAndPrompt() throws Exception {
+        Long recipe = post("RECIPE", "레시피 제목", "본문", "PUBLISHED", null);
+        jdbc.update("insert into recipe_details (post_id, summary, difficulty, prompt, verified_at, stale_status)"
+                + " values (?, '한 줄 소개', 'BEGINNER', ?, now(), 'NORMAL')", recipe, "프롬프트 " + key);
+        mvc.perform(get("/api/v1/search").param("q", key).param("scope", "POSTS"))
+                .andExpect(jsonPath("$.posts.items.length()").value(1))
+                .andExpect(jsonPath("$.posts.items[0].id").value(recipe));
     }
 
     @Test
     void postCursorPaging() throws Exception {
-        Long first = post("TIP", key + " 1", "본문", "PUBLISHED", 1L);
-        Long second = post("TIP", key + " 2", "본문", "PUBLISHED", 1L);
-        Long third = post("TIP", key + " 3", "본문", "PUBLISHED", 1L);
+        Long first = post("TIP", key + " 1", "본문", "PUBLISHED", null);
+        Long second = post("TIP", key + " 2", "본문", "PUBLISHED", null);
+        Long third = post("TIP", key + " 3", "본문", "PUBLISHED", null);
 
         mvc.perform(get("/api/v1/search").param("q", key).param("scope", "POSTS").param("size", "2"))
                 .andExpect(jsonPath("$.posts.items[0].id").value(third))
@@ -117,8 +138,8 @@ class SearchIntegrationTest extends IntegrationTest {
 
     @Test
     void wildcardCharactersAreLiteral() throws Exception {
-        post("TIP", key + " 100%", "본문", "PUBLISHED", 1L);
-        post("TIP", key + " 1000", "본문", "PUBLISHED", 1L);
+        post("TIP", key + " 100%", "본문", "PUBLISHED", null);
+        post("TIP", key + " 1000", "본문", "PUBLISHED", null);
         mvc.perform(get("/api/v1/search").param("q", key + " 100%"))
                 .andExpect(jsonPath("$.posts.items.length()").value(1));
     }

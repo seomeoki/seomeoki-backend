@@ -26,10 +26,13 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.UpdateTimestamp;
 
 @Entity
 @Table(name = "posts")
+// 반응 수는 일괄 갱신하므로 바뀐 칼럼만 저장해 덮어쓰지 않게 한다
+@DynamicUpdate
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Post {
@@ -68,6 +71,10 @@ public class Post {
 
     private int saveCount;
 
+    // 예약 작업만 바꾼다
+    @Column(insertable = false, updatable = false)
+    private int popularityScore;
+
     @BatchSize(size = 100)
     @ManyToMany
     @JoinTable(name = "post_tags", joinColumns = @JoinColumn(name = "post_id"),
@@ -81,6 +88,12 @@ public class Post {
     @Column(name = "url")
     @OrderColumn(name = "sort_order")
     private List<String> imageUrls = new ArrayList<>();
+
+    @BatchSize(size = 100)
+    @ElementCollection
+    @CollectionTable(name = "post_tools", joinColumns = @JoinColumn(name = "post_id"))
+    @OrderBy("toolId")
+    private List<PostTool> tools = new ArrayList<>();
 
     @CreationTimestamp
     @Column(updatable = false)
@@ -128,6 +141,11 @@ public class Post {
         this.tags.addAll(tags);
     }
 
+    public void replaceTools(List<PostTool> tools) {
+        this.tools.clear();
+        this.tools.addAll(tools);
+    }
+
     public void replaceImages(List<String> urls) {
         this.imageUrls.clear();
         this.imageUrls.addAll(urls);
@@ -135,6 +153,10 @@ public class Post {
 
     public void changeStatus(PostStatus status) {
         this.status = status;
+    }
+
+    public void accept(Long commentId) {
+        this.acceptedCommentId = commentId;
     }
 
     public void pin(boolean pinned) {

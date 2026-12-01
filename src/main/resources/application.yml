@@ -50,3 +50,19 @@ app:
   # 로그인 뒤 돌아갈 프론트엔드 주소. 상대 경로면 요청한 주소 기준
   login-success-url: ${LOGIN_SUCCESS_URL:/}
   login-failure-url: ${LOGIN_FAILURE_URL:/?loginError=true}
+  # 이미지 저장소. 로컬은 docker compose의 SeaweedFS S3
+  storage:
+    endpoint: ${STORAGE_ENDPOINT:http://localhost:8333}
+    region: ${STORAGE_REGION:us-east-1}
+    bucket: ${STORAGE_BUCKET:seomeoki}
+    access-key: ${STORAGE_ACCESS_KEY:local}
+    secret-key: ${STORAGE_SECRET_KEY:local}
+    # 업로드한 파일을 읽는 주소의 앞부분
+    public-url: ${STORAGE_PUBLIC_URL:http://localhost:8333/seomeoki}
+  # 인기 점수 가중치와 다시 계산하는 간격
+  popularity:
+    tried-success-weight: 5
+    comment-weight: 3
+    save-weight: 2
+    like-weight: 1
+    refresh-interval: 10m
