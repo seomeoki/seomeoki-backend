@@ -50,7 +50,7 @@ class PostIntegrationTest extends IntegrationTest {
     void createAndReadPost() throws Exception {
         Long id = create(author, """
                 {"type":"TIP","title":"팁 제목","body":"본문","topicId":7,
-                 "tags":["#claude"," 프롬프트 ","claude"],"imageUrls":["https://img.example/a.png"]}
+                 "tags":["#claude"," 프롬프트 ","claude"],"imageUrls":["http://localhost:8333/seomeoki/images/1/a.png"]}
                 """);
         mvc.perform(get("/api/v1/posts/" + id))
                 .andExpect(status().isOk())
@@ -59,7 +59,7 @@ class PostIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.topicId").value(7))
                 .andExpect(jsonPath("$.tags.length()").value(2))
                 .andExpect(jsonPath("$.tags[0]").value("claude"))
-                .andExpect(jsonPath("$.imageUrls[0]").value("https://img.example/a.png"))
+                .andExpect(jsonPath("$.imageUrls[0]").value("http://localhost:8333/seomeoki/images/1/a.png"))
                 .andExpect(jsonPath("$.likeCount").value(0));
     }
 
@@ -77,9 +77,13 @@ class PostIntegrationTest extends IntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
                 .andExpect(jsonPath("$.fieldErrors.length()").value(2));
-        mvc.perform(json(post("/api/v1/posts"), author, "{\"type\":\"RECIPE\",\"title\":\"t\",\"body\":\"b\"}"))
+        mvc.perform(json(post("/api/v1/posts"), author, "{\"type\":\"STORY\",\"title\":\"t\"}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("RECIPE_NOT_SUPPORTED"));
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("body"));
+        mvc.perform(json(post("/api/v1/posts"), author,
+                        "{\"type\":\"STORY\",\"title\":\"t\",\"body\":\"b\",\"imageUrls\":[\"https://evil.example/a.png\"]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_IMAGE_URL"));
         mvc.perform(json(post("/api/v1/posts"), author,
                         "{\"type\":\"STORY\",\"title\":\"t\",\"body\":\"b\",\"usedRecipeId\":1}"))
                 .andExpect(status().isBadRequest())
