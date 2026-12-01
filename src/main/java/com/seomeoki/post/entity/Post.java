@@ -89,6 +89,12 @@ public class Post {
     @OrderColumn(name = "sort_order")
     private List<String> imageUrls = new ArrayList<>();
 
+    @BatchSize(size = 100)
+    @ElementCollection
+    @CollectionTable(name = "post_tools", joinColumns = @JoinColumn(name = "post_id"))
+    @OrderBy("toolId")
+    private List<PostTool> tools = new ArrayList<>();
+
     @CreationTimestamp
     @Column(updatable = false)
     private Instant createdAt;
@@ -133,6 +139,11 @@ public class Post {
     public void replaceTags(List<Tag> tags) {
         this.tags.clear();
         this.tags.addAll(tags);
+    }
+
+    public void replaceTools(List<PostTool> tools) {
+        this.tools.clear();
+        this.tools.addAll(tools);
     }
 
     public void replaceImages(List<String> urls) {

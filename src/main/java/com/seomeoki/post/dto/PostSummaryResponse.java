@@ -7,6 +7,8 @@ import com.seomeoki.recipe.dto.RecipeCardResponse;
 import com.seomeoki.recipe.entity.RecipeDetail;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import com.seomeoki.taxonomy.dto.TaxonomyItem;
 
 public record PostSummaryResponse(
         Long id,
@@ -14,6 +16,7 @@ public record PostSummaryResponse(
         String title,
         String excerpt,
         Long topicId,
+        List<PostToolResponse> tools,
         AuthorResponse author,
         List<String> tags,
         String thumbnailUrl,
@@ -26,11 +29,11 @@ public record PostSummaryResponse(
 
     private static final int EXCERPT_LENGTH = 150;
 
-    public static PostSummaryResponse from(Post p, RecipeDetail recipeDetail) {
+    public static PostSummaryResponse from(Post p, RecipeDetail recipeDetail, Map<Long, TaxonomyItem> toolNames) {
         String body = p.getBody();
         String excerpt = body.length() <= EXCERPT_LENGTH ? body : body.substring(0, EXCERPT_LENGTH);
         String thumbnail = p.getImageUrls().isEmpty() ? null : p.getImageUrls().getFirst();
-        return new PostSummaryResponse(p.getId(), p.getType(), p.getTitle(), excerpt, p.getTopicId(),
+        return new PostSummaryResponse(p.getId(), p.getType(), p.getTitle(), excerpt, p.getTopicId(), PostToolResponse.list(p.getTools(), toolNames),
                 AuthorResponse.from(p.getAuthor()), p.getTags().stream().map(Tag::getName).toList(), thumbnail,
                 recipeDetail == null ? null : RecipeCardResponse.from(recipeDetail),
                 p.getAcceptedCommentId() != null, p.getLikeCount(), p.getCommentCount(), p.getSaveCount(),

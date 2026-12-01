@@ -7,6 +7,8 @@ import com.seomeoki.recipe.dto.RecipeResponse;
 import com.seomeoki.recipe.entity.RecipeDetail;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import com.seomeoki.taxonomy.dto.TaxonomyItem;
 
 public record PostDetailResponse(
         Long id,
@@ -14,6 +16,7 @@ public record PostDetailResponse(
         String title,
         String body,
         Long topicId,
+        List<PostToolResponse> tools,
         AuthorResponse author,
         List<String> tags,
         List<String> imageUrls,
@@ -33,7 +36,7 @@ public record PostDetailResponse(
     }
 
     public PostDetailResponse withViewer(Viewer viewer) {
-        return new PostDetailResponse(id, type, title, body, topicId, author, tags, imageUrls, usedRecipe, recipe,
+        return new PostDetailResponse(id, type, title, body, topicId, tools, author, tags, imageUrls, usedRecipe, recipe,
                 acceptedCommentId, likeCount, commentCount, saveCount, pinned, createdAt, updatedAt, viewer);
     }
 
@@ -41,11 +44,11 @@ public record PostDetailResponse(
     public record UsedRecipe(Long id, String title, boolean deleted) {
     }
 
-    public static PostDetailResponse from(Post p, RecipeDetail recipeDetail) {
+    public static PostDetailResponse from(Post p, RecipeDetail recipeDetail, Map<Long, TaxonomyItem> toolNames) {
         Post recipe = p.getUsedRecipe();
         UsedRecipe used = recipe == null ? null
                 : new UsedRecipe(recipe.getId(), recipe.isPublished() ? recipe.getTitle() : null, !recipe.isPublished());
-        return new PostDetailResponse(p.getId(), p.getType(), p.getTitle(), p.getBody(), p.getTopicId(),
+        return new PostDetailResponse(p.getId(), p.getType(), p.getTitle(), p.getBody(), p.getTopicId(), PostToolResponse.list(p.getTools(), toolNames),
                 AuthorResponse.from(p.getAuthor()), p.getTags().stream().map(Tag::getName).toList(),
                 List.copyOf(p.getImageUrls()), used,
                 recipeDetail == null ? null : RecipeResponse.from(recipeDetail), p.getAcceptedCommentId(), p.getLikeCount(),
