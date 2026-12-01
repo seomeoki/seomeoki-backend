@@ -55,8 +55,7 @@ class ReportIntegrationTest extends IntegrationTest {
         report(author, "POST", postId, "AD").andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("REPORT_SELF"));
         report(reporter, "POST", 999999L, "AD").andExpect(status().isNotFound());
-        report(reporter, "COMMENT", 1L, "AD").andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("REPORT_TARGET_UNSUPPORTED"));
+        report(reporter, "COMMENT", 999999L, "AD").andExpect(status().isNotFound());
         mvc.perform(post("/api/v1/reports").with(csrf()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"targetType\":\"POST\",\"targetId\":1,\"reason\":\"AD\"}"))
                 .andExpect(status().isUnauthorized());
@@ -116,6 +115,35 @@ class ReportIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.items[0].targetId").value(postId))
                 .andExpect(jsonPath("$.items[0].message").value("숨김. 사유: 광고 글"));
         handle(admin, first, "DELETE", "다시").andExpect(status().isConflict());
+    }
+
+    @Test
+    void hideReportedCommentAndNotifyCommenter() throws Exception {
+        Long postAuthor = newUser(UserRole.MEMBER);
+        Long commenter = newUser(UserRole.MEMBER);
+        Long admin = newUser(UserRole.ADMIN);
+        Long reporter = newUser(UserRole.MEMBER);
+        Long postId = newPost(postAuthor);
+        Long commentId = jdbc.queryForObject("insert into comments (target_type, target_id, author_id, body, status)"
+                + " values ('POST', ?, ?, '비방 댓글입니다', 'PUBLISHED') returning id", Long.class, postId, commenter);
+        jdbc.update("update posts set comment_count = 1 where id = ?", postId);
+
+        report(commenter, "COMMENT", commentId, "ABUSE").andExpect(status().isBadRequest());
+        Long reportId = reportId(report(reporter, "COMMENT", commentId, "ABUSE"));
+        mvc.perform(get("/api/v1/admin/reports").param("size", "50").with(login(admin)))
+                .andExpect(jsonPath("$.items[?(@.id == " + reportId + ")].targetTitle").value("비방 댓글입니다"));
+
+        handle(admin, reportId, "DELETE", "삭제").andExpect(status().isBadRequest());
+        handle(admin, reportId, "HIDE", "비방").andExpect(status().isNoContent());
+
+        assertThat(jdbc.queryForObject("select status from comments where id = ?", String.class, commentId))
+                .isEqualTo("HIDDEN");
+        assertThat(jdbc.queryForObject("select comment_count from posts where id = ?", Integer.class, postId))
+                .isZero();
+        mvc.perform(get("/api/v1/notifications").with(login(commenter)))
+                .andExpect(jsonPath("$.items[0].targetType").value("COMMENT"))
+                .andExpect(jsonPath("$.items[0].targetId").value(commentId))
+                .andExpect(jsonPath("$.items[0].message").value("숨김. 사유: 비방"));
     }
 
     @Test
