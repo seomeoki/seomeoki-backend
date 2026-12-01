@@ -47,6 +47,17 @@ class SeoIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void recipeUsesSummary() throws Exception {
+        Long author = userRepository.save(User.newMember()).getId();
+        Long id = jdbc.queryForObject("insert into posts (author_id, type, title, body, status) values"
+                + " (?, 'RECIPE', '레시피', '본문 앞부분', 'PUBLISHED') returning id", Long.class, author);
+        jdbc.update("insert into recipe_details (post_id, summary, difficulty, prompt, verified_at, stale_status)"
+                + " values (?, '한 줄 소개', 'BEGINNER', '프롬프트', now(), 'NORMAL')", id);
+        mvc.perform(get("/posts/" + id))
+                .andExpect(content().string(containsString("<meta property=\"og:description\" content=\"한 줄 소개\" />")));
+    }
+
+    @Test
     void hiddenOrMissingIs404WithPlainIndex() throws Exception {
         Long author = userRepository.save(User.newMember()).getId();
         Long hidden = jdbc.queryForObject("insert into posts (author_id, type, title, body, status) values"
