@@ -58,7 +58,8 @@ class WikiIntegrationTest extends IntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.slug").value(slug))
                 .andExpect(jsonPath("$.revisionNo").value(1))
-                .andExpect(jsonPath("$.lastEditor.id").value(editor));
+                .andExpect(jsonPath("$.lastEditor.id").value(editor))
+                .andExpect(jsonPath("$.lastEditor.withdrawn").value(false));
 
         mvc.perform(get("/api/v1/wiki/" + slug))
                 .andExpect(status().isOk())
@@ -235,9 +236,11 @@ class WikiIntegrationTest extends IntegrationTest {
 
         mvc.perform(get("/api/v1/wiki/" + slug))
                 .andExpect(jsonPath("$.body").value("본문"))
-                .andExpect(jsonPath("$.lastEditor").doesNotExist());
+                .andExpect(jsonPath("$.lastEditor.withdrawn").value(true))
+                .andExpect(jsonPath("$.lastEditor.id").doesNotExist());
         mvc.perform(get("/api/v1/wiki/" + slug + "/revisions"))
-                .andExpect(jsonPath("$.items[0].editor").doesNotExist());
+                .andExpect(jsonPath("$.items[0].editor.withdrawn").value(true))
+                .andExpect(jsonPath("$.items[0].editor.nickname").doesNotExist());
     }
 
     @Test

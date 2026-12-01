@@ -1,9 +1,16 @@
 package com.seomeoki.wiki.dto;
 
-// 편집자가 없거나 탈퇴했으면 응답에서 null로 두고 화면은 익명으로 표시한다
-public record EditorResponse(Long id, String nickname, String profileImageUrl) {
+// 글 작성자 응답과 같은 모양. 탈퇴한 편집자는 id와 프로필을 비우고 withdrawn만 표시한다
+public record EditorResponse(Long id, String nickname, String profileImageUrl, boolean withdrawn) {
 
+    // 편집자 기록이 없으면 null
     public static EditorResponse of(Long id, String nickname, String profileImageUrl, String status) {
-        return id == null || "WITHDRAWN".equals(status) ? null : new EditorResponse(id, nickname, profileImageUrl);
+        if (id == null) {
+            return null;
+        }
+        if ("WITHDRAWN".equals(status)) {
+            return new EditorResponse(null, null, null, true);
+        }
+        return new EditorResponse(id, nickname, profileImageUrl, false);
     }
 }
