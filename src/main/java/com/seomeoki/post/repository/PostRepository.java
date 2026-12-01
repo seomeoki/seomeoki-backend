@@ -13,19 +13,31 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface PostRepository extends JpaRepository<Post, Long> {
 
-    // 최신순 목록. 비어 있는 조건은 건너뛴다
-    @Query("""
-            select p from Post p join fetch p.author
-            where p.status = :status
-              and (:cursor is null or p.id < :cursor)
+    String FILTERS = """
+            p.status = :status
               and (:type is null or p.type = :type)
               and (:topicId is null or p.topicId = :topicId)
               and (:unanswered = false or (p.type = com.seomeoki.post.entity.PostType.QUESTION
                    and p.acceptedCommentId is null))
+              and (:following = false or p.author.id in :authorIds)
+            """;
+
+    // 최신순 목록. 비어 있는 조건은 건너뛴다
+    @Query("select p from Post p join fetch p.author where " + FILTERS + """
+              and (:cursor is null or p.id < :cursor)
             order by p.id desc
             """)
-    List<Post> findLatest(PostStatus status, Long cursor, PostType type, Long topicId, boolean unanswered,
-            Limit limit);
+    List<Post> findLatest(PostStatus status, PostType type, Long topicId, boolean unanswered, boolean following,
+            Collection<Long> authorIds, Long cursor, Limit limit);
+
+    // 인기순 목록. 점수와 id를 함께 커서로 쓴다
+    @Query("select p from Post p join fetch p.author where " + FILTERS + """
+              and (:cursorScore is null or p.popularityScore < :cursorScore
+                   or (p.popularityScore = :cursorScore and p.id < :cursorId))
+            order by p.popularityScore desc, p.id desc
+            """)
+    List<Post> findPopular(PostStatus status, PostType type, Long topicId, boolean unanswered, boolean following,
+            Collection<Long> authorIds, Integer cursorScore, Long cursorId, Limit limit);
 
     @Query("select p from Post p join fetch p.author where p.id in :ids and p.status = :status")
     List<Post> findAllWithAuthor(Collection<Long> ids, PostStatus status);

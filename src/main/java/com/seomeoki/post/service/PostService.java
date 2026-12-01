@@ -6,7 +6,9 @@ import com.seomeoki.common.ErrorResponse;
 import com.seomeoki.common.SecretScanner;
 import com.seomeoki.file.service.FileService;
 import com.seomeoki.post.dto.PostCreateRequest;
+import com.seomeoki.follow.service.FollowService;
 import com.seomeoki.post.dto.PostDetailResponse;
+import com.seomeoki.post.dto.PostListQuery;
 import com.seomeoki.post.dto.PostRef;
 import com.seomeoki.post.dto.PostSummaryResponse;
 import com.seomeoki.post.dto.PostUpdateRequest;
@@ -20,6 +22,8 @@ import com.seomeoki.reaction.repository.ReactionRepository;
 import com.seomeoki.recipe.dto.RecipeRequest;
 import com.seomeoki.recipe.entity.RecipeDetail;
 import com.seomeoki.recipe.service.RecipeService;
+import com.seomeoki.taxonomy.dto.TaxonomyItem;
+import com.seomeoki.taxonomy.service.TaxonomyService;
 import com.seomeoki.user.repository.UserRepository;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -45,6 +49,8 @@ public class PostService {
     private final RecipeService recipeService;
     private final FileService fileService;
     private final ReactionRepository reactionRepository;
+    private final FollowService followService;
+    private final TaxonomyService taxonomyService;
 
     @Transactional
     public PostDetailResponse create(Long userId, PostCreateRequest req) {
@@ -55,6 +61,7 @@ public class PostService {
                     List.of(new ErrorResponse.FieldError("body", "공백일 수 없습니다")));
         }
         checkRecipeAllowed(req.type(), req.recipe());
+        checkTopic(req.topicId());
         checkImages(req.imageUrls());
         checkSecrets(req.title(), body, req.recipe(), Boolean.TRUE.equals(req.confirm()));
         Post post = new Post(userRepository.getReferenceById(userId), req.type(), req.title(), body,
@@ -77,12 +84,53 @@ public class PostService {
     }
 
     @Transactional(readOnly = true)
-    public CursorPage<PostSummaryResponse> list(PostType type, Long topicId, boolean unanswered, Long cursor,
-            int size) {
-        List<Post> posts = postRepository
-                .findLatest(PostStatus.PUBLISHED, cursor, type, topicId, unanswered, Limit.of(size + 1));
-        List<PostSummaryResponse> fetched = summarize(posts);
-        return CursorPage.of(fetched, size, p -> String.valueOf(p.id()));
+    public CursorPage<PostSummaryResponse> list(Long viewerId, PostListQuery q) {
+        boolean following = "following".equals(q.feed());
+        if (following && viewerId == null) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "로그인이 필요합니다");
+        }
+        List<Long> authorIds = following ? followService.followeeIds(viewerId) : List.of();
+        if (following && authorIds.isEmpty()) {
+            return new CursorPage<>(List.of(), null);
+        }
+        // in 조건이 비지 않도록 쓰지 않을 때도 값 하나를 넣는다
+        List<Long> authors = following ? authorIds : List.of(-1L);
+        Long topicId = q.topic() == null ? null : topicIdOf(q.topic());
+        Limit limit = Limit.of(q.size() + 1);
+        if ("popular".equals(q.sort())) {
+            Integer score = null;
+            Long id = null;
+            if (q.cursor() != null) {
+                String[] parts = q.cursor().split("_");
+                try {
+                    score = Integer.valueOf(parts[0]);
+                    id = Long.valueOf(parts[1]);
+                } catch (RuntimeException e) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CURSOR", "목록 위치가 올바르지 않습니다");
+                }
+            }
+            List<Post> posts = postRepository.findPopular(PostStatus.PUBLISHED, q.type(), topicId, q.unanswered(),
+                    following, authors, score, id, limit);
+            Map<Long, Integer> scores = posts.stream()
+                    .collect(Collectors.toMap(Post::getId, Post::getPopularityScore));
+            return CursorPage.of(summarize(posts), q.size(), p -> scores.get(p.id()) + "_" + p.id());
+        }
+        Long cursor;
+        try {
+            cursor = q.cursor() == null ? null : Long.valueOf(q.cursor());
+        } catch (NumberFormatException e) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CURSOR", "목록 위치가 올바르지 않습니다");
+        }
+        List<Post> posts = postRepository.findLatest(PostStatus.PUBLISHED, q.type(), topicId, q.unanswered(),
+                following, authors, cursor, limit);
+        return CursorPage.of(summarize(posts), q.size(), p -> String.valueOf(p.id()));
+    }
+
+    // 주소에 쓰는 주제 slug를 id로 바꾼다
+    public Long topicIdOf(String slug) {
+        return taxonomyService.topics().stream().filter(t -> t.slug().equals(slug)).findFirst()
+                .map(TaxonomyItem::id)
+                .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "TOPIC_NOT_FOUND", "주제를 찾을 수 없습니다"));
     }
 
     // 검색처럼 id 목록을 먼저 정한 곳에서 쓴다. 게시 상태만, 받은 순서대로 돌려준다
@@ -108,6 +156,7 @@ public class PostService {
     public PostDetailResponse update(Long userId, Long id, PostUpdateRequest req) {
         Post post = ownPost(userId, id);
         checkRecipeAllowed(post.getType(), req.recipe());
+        checkTopic(req.topicId());
         checkImages(req.imageUrls());
         checkSecrets(req.title(), req.body(), req.recipe(), Boolean.TRUE.equals(req.confirm()));
         if (req.title() != null) {
@@ -232,6 +281,12 @@ public class PostService {
     private static void checkRecipeAllowed(PostType type, RecipeRequest recipe) {
         if (recipe != null && type != PostType.RECIPE) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "RECIPE_NOT_ALLOWED", "레시피 양식은 레시피 글에만 넣을 수 있습니다");
+        }
+    }
+
+    private void checkTopic(Long topicId) {
+        if (topicId != null) {
+            taxonomyService.activeTopics(List.of(topicId));
         }
     }
 
