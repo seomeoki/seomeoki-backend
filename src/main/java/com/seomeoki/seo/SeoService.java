@@ -1,0 +1,162 @@
+package com.seomeoki.seo;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.util.HtmlUtils;
+import org.springframework.web.util.UriUtils;
+
+@Service
+public class SeoService {
+
+    static final int DESCRIPTION_LENGTH = 150;
+
+    private static final String FALLBACK_INDEX = """
+            <!doctype html>
+            <html lang="ko">
+            <head><meta charset="UTF-8" /><title>써머키</title></head>
+            <body><div id="root"></div></body>
+            </html>
+            """;
+
+    private final SeoRepository seoRepository;
+    private final String baseUrl;
+    private final String siteName;
+    private final String indexFile;
+
+    public SeoService(SeoRepository seoRepository,
+            @Value("${app.site.base-url:http://localhost:8080}") String baseUrl,
+            @Value("${app.site.name:써머키}") String siteName,
+            @Value("${app.frontend.index-file:}") String indexFile) {
+        this.seoRepository = seoRepository;
+        this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
+        this.siteName = siteName;
+        this.indexFile = indexFile;
+    }
+
+    public Optional<PageMeta> post(String id) {
+        long postId;
+        try {
+            postId = Long.parseLong(id);
+        } catch (NumberFormatException e) {
+            return Optional.empty();
+        }
+        return seoRepository.post(postId)
+                .map(s -> new PageMeta(s.title(), describe(s.body()), s.image(), "/posts/" + postId));
+    }
+
+    public Optional<PageMeta> wiki(String slug) {
+        return seoRepository.wiki(slug)
+                .map(s -> new PageMeta(s.title(), describe(s.body()), null, "/wiki/" + encode(slug)));
+    }
+
+    public Optional<PageMeta> user(String nickname) {
+        return seoRepository.user(nickname)
+                .map(s -> new PageMeta(s.title(), describe(s.body()), s.image(), "/users/" + encode(nickname)));
+    }
+
+    public Optional<PageMeta> topic(String slug) {
+        return seoRepository.topic(slug)
+                .map(s -> new PageMeta(s.title(), s.title() + " 주제의 레시피와 질문", null, "/topics/" + encode(slug)));
+    }
+
+    // 프론트엔드 index.html의 head에 제목과 미리보기 메타 태그를 채운다. 찾지 못했으면 기본 index.html 그대로
+    public String render(Optional<PageMeta> meta) {
+        String html = index();
+        if (meta.isEmpty()) {
+            return html;
+        }
+        PageMeta m = meta.get();
+        String title = esc(m.title() + " | " + siteName);
+        StringBuilder tags = new StringBuilder()
+                .append("<meta name=\"description\" content=\"").append(esc(m.description())).append("\" />\n")
+                .append("<link rel=\"canonical\" href=\"").append(esc(baseUrl + m.path())).append("\" />\n")
+                .append("<meta property=\"og:site_name\" content=\"").append(esc(siteName)).append("\" />\n")
+                .append("<meta property=\"og:type\" content=\"article\" />\n")
+                .append("<meta property=\"og:title\" content=\"").append(esc(m.title())).append("\" />\n")
+                .append("<meta property=\"og:description\" content=\"").append(esc(m.description())).append("\" />\n")
+                .append("<meta property=\"og:url\" content=\"").append(esc(baseUrl + m.path())).append("\" />\n")
+                .append("<meta name=\"twitter:card\" content=\"")
+                .append(m.image() == null ? "summary" : "summary_large_image").append("\" />\n");
+        if (m.image() != null) {
+            tags.append("<meta property=\"og:image\" content=\"").append(esc(m.image())).append("\" />\n");
+        }
+        String withTitle = html.replaceFirst("(?is)<title>.*?</title>", "<title>" + java.util.regex.Matcher.quoteReplacement(title) + "</title>");
+        int head = withTitle.toLowerCase().indexOf("</head>");
+        return head < 0 ? withTitle : withTitle.substring(0, head) + tags + withTitle.substring(head);
+    }
+
+    public String sitemap() {
+        List<SeoRepository.Entry> entries = seoRepository.sitemapEntries(49999);
+        StringBuilder xml = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+                .append("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n")
+                .append("<url><loc>").append(esc(baseUrl + "/")).append("</loc></url>\n");
+        for (SeoRepository.Entry e : entries) {
+            xml.append("<url><loc>").append(esc(baseUrl + encodePath(e.path()))).append("</loc><lastmod>")
+                    .append(e.lastModified().toString(), 0, 10).append("</lastmod></url>\n");
+        }
+        return xml.append("</urlset>\n").toString();
+    }
+
+    public String robots() {
+        return """
+                User-agent: *
+                Disallow: /api/
+                Disallow: /admin
+                Disallow: /write
+                Disallow: /settings
+                Disallow: /notifications
+                Disallow: /onboarding
+                Disallow: /search
+                Sitemap: %s/sitemap.xml
+                """.formatted(baseUrl);
+    }
+
+    // Markdown 기호를 걷어 내고 한 줄로 줄인다
+    static String describe(String markdown) {
+        if (markdown == null || markdown.isBlank()) {
+            return "";
+        }
+        String text = markdown
+                .replaceAll("(?s)```.*?```", " ")
+                .replaceAll("!\\[[^\\]]*]\\([^)]*\\)", " ")
+                .replaceAll("\\[([^\\]]*)]\\([^)]*\\)", "$1")
+                .replaceAll("(?m)^\\s*(#{1,6}|>|[-*+]|\\d+\\.)\\s+", "")
+                .replaceAll("[`*_~]", "")
+                .replaceAll("\\s+", " ")
+                .trim();
+        return text.length() <= DESCRIPTION_LENGTH ? text : text.substring(0, DESCRIPTION_LENGTH);
+    }
+
+    private String index() {
+        if (indexFile.isBlank()) {
+            return FALLBACK_INDEX;
+        }
+        // ponytail: 요청마다 파일을 읽는다. 배포 뒤 바뀌는 파일이라 캐시하지 않음, 느려지면 수정 시각 기준 캐시
+        try {
+            return Files.readString(Path.of(indexFile), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static String encode(String segment) {
+        return UriUtils.encodePathSegment(segment, StandardCharsets.UTF_8);
+    }
+
+    // 사이트맵 경로의 마지막 조각만 인코딩한다
+    private static String encodePath(String path) {
+        int slash = path.lastIndexOf('/');
+        return path.substring(0, slash + 1) + encode(path.substring(slash + 1));
+    }
+
+    private static String esc(String s) {
+        return HtmlUtils.htmlEscape(s == null ? "" : s, "UTF-8");
+    }
+}
