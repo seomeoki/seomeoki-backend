@@ -23,8 +23,11 @@ public final class SecretScanner {
             new Rule("Google API 키", Pattern.compile("\\bAIza[0-9A-Za-z_-]{35}")),
             new Rule("Slack 토큰", Pattern.compile("\\bxox[abprs]-[A-Za-z0-9-]{10,}")),
             new Rule("결제 비밀 키", Pattern.compile("\\b(sk|rk)_live_[A-Za-z0-9]{16,}")),
+            // 환경 변수 참조는 빼고 숫자가 섞인 긴 값만 잡는다
             new Rule("토큰 대입문", Pattern.compile(
-                    "(?i)(api[_-]?key|secret|token|password|passwd|access[_-]?key)[\"']?\\s*[:=]\\s*[\"']?[A-Za-z0-9_\\-/+=.]{20,}")));
+                    "(?i)(api[_-]?key|secret|token|password|passwd|access[_-]?key)[\"']?\\s*[:=]\\s*[\"']?"
+                            + "(?!process\\.env|os\\.environ|os\\.getenv|System\\.getenv)"
+                            + "(?=[A-Za-z_\\-/+=.]*[0-9])[A-Za-z0-9_\\-/+=.]{20,}")));
 
     private SecretScanner() {
     }
