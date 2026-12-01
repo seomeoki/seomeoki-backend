@@ -26,7 +26,7 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
 
     @Query("""
             select new com.seomeoki.notification.dto.NotificationResponse(
-                n.id, n.type, n.actorId, u.nickname, u.profileImageUrl,
+                n.id, n.type, n.actorId, u.nickname, u.profileImageUrl, u.status,
                 n.targetType, n.targetId, n.readAt, n.createdAt)
             from Notification n left join User u on u.id = n.actorId
             where n.recipientId = :recipientId and n.id < :cursor

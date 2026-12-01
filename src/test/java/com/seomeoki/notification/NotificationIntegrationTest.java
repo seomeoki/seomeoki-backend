@@ -63,6 +63,7 @@ class NotificationIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.items[0].type").value("LIKE"))
                 .andExpect(jsonPath("$.items[0].read").value(false))
                 .andExpect(jsonPath("$.items[0].actor.id").value(fan))
+                .andExpect(jsonPath("$.items[0].actor.withdrawn").value(false))
                 .andExpect(jsonPath("$.items[1].read").value(true));
     }
 
@@ -90,6 +91,17 @@ class NotificationIntegrationTest extends IntegrationTest {
         assertThat(notificationService.unreadCount(target)).isEqualTo(1);
         assertThat(notificationService.unreadCount(writer)).isZero();
         assertThat(notificationService.unreadCount(gone)).isZero();
+    }
+
+    @Test
+    void withdrawnActorIsAnonymous() throws Exception {
+        Long owner = newUser(null);
+        Long actor = newUser("x" + UUID.randomUUID().toString().substring(0, 6));
+        notificationService.notify(owner, NotificationType.COMMENT, actor, NotificationTargetType.POST, 1L);
+        jdbc.update("update users set status = 'WITHDRAWN', nickname = null where id = ?", actor);
+        mvc.perform(get("/api/v1/notifications").with(login(owner)))
+                .andExpect(jsonPath("$.items[0].actor.withdrawn").value(true))
+                .andExpect(jsonPath("$.items[0].actor.id").doesNotExist());
     }
 
     @Test
