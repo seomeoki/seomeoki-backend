@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -73,11 +74,27 @@ public class PostService {
             int size) {
         List<Post> posts = postRepository
                 .findLatest(PostStatus.PUBLISHED, cursor, type, topicId, unanswered, Limit.of(size + 1));
+        List<PostSummaryResponse> fetched = summarize(posts);
+        return CursorPage.of(fetched, size, p -> String.valueOf(p.id()));
+    }
+
+    // 검색처럼 id 목록을 먼저 정한 곳에서 쓴다. 게시 상태만, 받은 순서대로 돌려준다
+    @Transactional(readOnly = true)
+    public List<PostSummaryResponse> summaries(List<Long> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return summarize(ids.stream()
+                .map(postRepository.findAllWithAuthor(ids, PostStatus.PUBLISHED).stream()
+                        .collect(Collectors.toMap(Post::getId, Function.identity()))::get)
+                .filter(Objects::nonNull)
+                .toList());
+    }
+
+    private List<PostSummaryResponse> summarize(List<Post> posts) {
         Map<Long, RecipeDetail> recipes = recipeService.findAll(posts.stream()
                 .filter(p -> p.getType() == PostType.RECIPE).map(Post::getId).toList());
-        List<PostSummaryResponse> fetched = posts.stream()
-                .map(p -> PostSummaryResponse.from(p, recipes.get(p.getId()))).toList();
-        return CursorPage.of(fetched, size, p -> String.valueOf(p.id()));
+        return posts.stream().map(p -> PostSummaryResponse.from(p, recipes.get(p.getId()))).toList();
     }
 
     @Transactional
