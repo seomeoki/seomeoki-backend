@@ -38,7 +38,7 @@ public class UserController {
     }
 
     @GetMapping("/{nickname}")
-    public ProfileResponse profile(@PathVariable String nickname) {
-        return userService.getProfile(nickname);
+    public ProfileResponse profile(@AuthenticationPrincipal LoginUser loginUser, @PathVariable String nickname) {
+        return userService.getProfile(nickname, loginUser == null ? null : loginUser.id());
     }
 }
