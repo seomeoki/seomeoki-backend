@@ -1,5 +1,6 @@
 package com.seomeoki.post.entity;
 
+import com.seomeoki.common.ApiException;
 import com.seomeoki.user.entity.User;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
@@ -28,6 +29,7 @@ import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.UpdateTimestamp;
+import org.springframework.http.HttpStatus;
 
 @Entity
 @Table(name = "posts")
@@ -153,19 +155,30 @@ public class Post {
         this.imageUrls.addAll(urls);
     }
 
-    public void changeStatus(PostStatus status) {
-        this.status = status;
+    public void delete() {
+        this.status = PostStatus.DELETED;
     }
 
     // 운영자가 숨길 때 사유를 남긴다. 다시 게시하면 사유를 지운다
     public void hide(String reason) {
+        requireNotDeleted();
         this.status = PostStatus.HIDDEN;
         this.hiddenReason = reason;
     }
 
     public void republish() {
+        requireNotDeleted();
+        if (status != PostStatus.HIDDEN) {
+            throw new ApiException(HttpStatus.CONFLICT, "POST_NOT_HIDDEN", "숨긴 글만 다시 게시할 수 있습니다");
+        }
         this.status = PostStatus.PUBLISHED;
         this.hiddenReason = null;
+    }
+
+    private void requireNotDeleted() {
+        if (status == PostStatus.DELETED) {
+            throw new ApiException(HttpStatus.GONE, "POST_DELETED", "삭제된 글입니다");
+        }
     }
 
     public void accept(Long commentId) {

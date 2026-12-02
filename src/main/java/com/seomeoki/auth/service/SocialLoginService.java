@@ -5,9 +5,11 @@ import com.seomeoki.auth.entity.SocialAccount;
 import com.seomeoki.auth.repository.SocialAccountRepository;
 import com.seomeoki.user.entity.User;
 import com.seomeoki.user.repository.UserRepository;
+import java.util.Map;
 import org.springframework.security.oauth2.client.userinfo.DefaultOAuth2UserService;
 import org.springframework.security.oauth2.client.userinfo.OAuth2UserRequest;
 import org.springframework.security.oauth2.client.userinfo.OAuth2UserService;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,6 +25,16 @@ public class SocialLoginService implements OAuth2UserService<OAuth2UserRequest, 
     public SocialLoginService(SocialAccountRepository socialAccountRepository, UserRepository userRepository) {
         this.socialAccountRepository = socialAccountRepository;
         this.userRepository = userRepository;
+        delegate.setAttributesConverter(request -> attributes -> {
+            if (!"naver".equals(request.getClientRegistration().getRegistrationId())) {
+                return attributes;
+            }
+            if ("00".equals(attributes.get("resultcode")) && attributes.get("response") instanceof Map<?, ?> profile
+                    && profile.get("id") instanceof String id && !id.isBlank()) {
+                return Map.of("id", id);
+            }
+            throw new OAuth2AuthenticationException("invalid_user_info_response");
+        });
     }
 
     @Override

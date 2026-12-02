@@ -262,7 +262,7 @@ public class PostService {
 
     @Transactional
     public void delete(Long userId, Long id) {
-        ownPost(userId, id).changeStatus(PostStatus.DELETED);
+        ownPost(userId, id).delete();
     }
 
     // 아래는 운영 처리용. 작성자를 확인하지 않는다
@@ -274,18 +274,18 @@ public class PostService {
 
     @Transactional
     public void hide(Long id, String reason) {
-        find(id).hide(reason);
+        findForModeration(id).hide(reason);
     }
 
     // 숨긴 글을 다시 게시한다
     @Transactional
     public void republish(Long id) {
-        find(id).republish();
+        findForModeration(id).republish();
     }
 
     @Transactional
     public void delete(Long id) {
-        find(id).changeStatus(PostStatus.DELETED);
+        findForModeration(id).delete();
     }
 
     @Transactional
@@ -351,7 +351,15 @@ public class PostService {
 
     private Post find(Long id) {
         return postRepository.findById(id)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "POST_NOT_FOUND", "글을 찾을 수 없습니다"));
+                .orElseThrow(PostService::notFound);
+    }
+
+    private Post findForModeration(Long id) {
+        return postRepository.findForModeration(id).orElseThrow(PostService::notFound);
+    }
+
+    private static ApiException notFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, "POST_NOT_FOUND", "글을 찾을 수 없습니다");
     }
 
     private Post published(Long id) {

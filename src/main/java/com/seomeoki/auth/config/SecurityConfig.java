@@ -11,15 +11,32 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
+import org.springframework.security.oauth2.client.endpoint.OAuth2AuthorizationCodeGrantRequest;
+import org.springframework.security.oauth2.client.endpoint.RestClientAuthorizationCodeTokenResponseClient;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
 import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.util.LinkedMultiValueMap;
 
 @Configuration
 public class SecurityConfig {
+
+    @Bean
+    OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> authorizationCodeTokenClient() {
+        var client = new RestClientAuthorizationCodeTokenResponseClient();
+        client.addParametersConverter(request -> {
+            var parameters = new LinkedMultiValueMap<String, String>();
+            if ("naver".equals(request.getClientRegistration().getRegistrationId())) {
+                parameters.add("state", request.getAuthorizationExchange().getAuthorizationRequest().getState());
+            }
+            return parameters;
+        });
+        return client;
+    }
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, SocialLoginService socialLoginService,
