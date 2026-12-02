@@ -46,7 +46,7 @@ class PopularFeedTopicIntegrationTest extends IntegrationTest {
         Long a = user();
         Long b = user();
         Long recipe = create(author, """
-                {"type":"RECIPE","title":"인기 레시피","topicId":8,
+                {"type":"RECIPE","title":"인기 레시피","topicId":8,"tools":[{"toolId":1}],
                  "recipe":{"summary":"s","difficulty":"BEGINNER","prompt":"p","resultText":"r"}}""");
         Long liked = create(author, "{\"type\":\"TIP\",\"title\":\"좋아요만\",\"body\":\"b\",\"topicId\":8}");
         Long quiet = create(author, "{\"type\":\"STORY\",\"title\":\"조용한 글\",\"body\":\"b\",\"topicId\":8}");

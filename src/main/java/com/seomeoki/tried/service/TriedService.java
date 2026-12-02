@@ -5,6 +5,7 @@ import com.seomeoki.common.CursorPage;
 import com.seomeoki.common.SecretScanner;
 import com.seomeoki.file.service.FileService;
 import com.seomeoki.recipe.service.RecipeService;
+import com.seomeoki.taxonomy.service.TaxonomyService;
 import com.seomeoki.tried.dto.TriedRequest;
 import com.seomeoki.tried.dto.TriedResponse;
 import com.seomeoki.tried.entity.Tried;
@@ -27,6 +28,7 @@ public class TriedService {
     private final RecipeService recipeService;
     private final FileService fileService;
     private final UserRepository userRepository;
+    private final TaxonomyService taxonomyService;
 
     @Transactional(readOnly = true)
     public CursorPage<TriedResponse> list(Long postId, Long cursor, int size) {
@@ -44,6 +46,9 @@ public class TriedService {
         Map<String, String> fields = new HashMap<>();
         fields.put("note", req.note());
         SecretScanner.check(fields, Boolean.TRUE.equals(req.confirm()));
+        if (req.toolId() != null) {
+            taxonomyService.activeTools(List.of(req.toolId()));
+        }
         recipeService.recordTried(postId, userId, req.success());
         Tried tried = triedRepository.save(new Tried(postId, userRepository.getReferenceById(userId), req.success(),
                 req.toolId(), req.note(), req.imageUrl()));

@@ -34,18 +34,19 @@ public class PostController {
 
     private final PostService postService;
 
-    // topic은 주제 slug. tool 필터는 글의 도구 연결이 생긴 뒤 받는다
+    // topic과 tool은 slug
     @GetMapping
     public CursorPage<PostSummaryResponse> list(@AuthenticationPrincipal LoginUser loginUser,
             @RequestParam(defaultValue = "all") @Pattern(regexp = "all|following") String feed,
             @RequestParam(defaultValue = "latest") @Pattern(regexp = "latest|popular") String sort,
             @RequestParam(required = false) PostType type,
             @RequestParam(required = false) String topic,
+            @RequestParam(required = false) String tool,
             @RequestParam(defaultValue = "false") boolean unanswered,
             @RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
         return postService.list(loginUser == null ? null : loginUser.id(),
-                new PostListQuery(feed, sort, type, topic, unanswered, cursor, size));
+                new PostListQuery(feed, sort, type, topic, tool, unanswered, cursor, size));
     }
 
     @PostMapping

@@ -15,6 +15,7 @@ public record PostCreateRequest(
         // 레시피가 아니면 서비스에서 필수로 확인한다
         @Size(max = 20000) String body,
         Long topicId,
+        @Size(max = 5) List<@NotNull @Valid PostToolRequest> tools,
         @Size(max = 5) List<@NotBlank @Size(max = 30) String> tags,
         @Size(max = 10) List<@NotBlank @Size(max = 500) @Pattern(regexp = "https?://.+") String> imageUrls,
         Long usedRecipeId,
