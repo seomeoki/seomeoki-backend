@@ -74,12 +74,14 @@ public class RecipeService {
         published(postId);
     }
 
-    // 써봤어요를 남기거나 고칠 수 있는지 확인한다. 작성자 본인은 남기지 못한다
+    // 써봤어요를 남길 수 있는지 확인하고 레시피 작성자 id를 돌려준다. 작성자 본인은 남기지 못한다
     @Transactional(readOnly = true)
-    public void checkTriable(Long postId, Long userId) {
-        if (published(postId).getPost().isWrittenBy(userId)) {
+    public Long checkTriable(Long postId, Long userId) {
+        Post post = published(postId).getPost();
+        if (post.isWrittenBy(userId)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "CANNOT_TRY_OWN", "자기 레시피에는 써봤어요를 남길 수 없습니다");
         }
+        return post.getAuthor().getId();
     }
 
     // 써봤어요 기록에서 다시 센 요약을 저장한다. 새 성공이면 다른 사람이 확인한 것이므로 확인 날짜도 갱신한다
