@@ -6,6 +6,7 @@ import com.seomeoki.notification.NotificationTargetType;
 import com.seomeoki.notification.NotificationType;
 import com.seomeoki.notification.service.NotificationService;
 import com.seomeoki.post.service.PostService;
+import com.seomeoki.user.service.UserService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,9 +16,11 @@ public class AdminService {
 
     private final PostService postService;
     private final NotificationService notificationService;
+    private final UserService userService;
 
-    public AdminService(PostService postService, NotificationService notificationService) {
+    public AdminService(PostService postService, NotificationService notificationService, UserService userService) {
         this.postService = postService;
+        this.userService = userService;
         this.notificationService = notificationService;
     }
 
@@ -48,5 +51,21 @@ public class AdminService {
         if (req.pinned() != null) {
             postService.pin(id, req.pinned());
         }
+    }
+
+    // 제한하거나 풀면 대상 회원에게 운영 조치 알림을 보낸다. 운영자는 회원 쪽에서 400으로 막는다
+    @Transactional
+    public void updateUser(Long id, boolean restricted, String rawReason) {
+        String reason = rawReason == null || rawReason.isBlank() ? null : rawReason.trim();
+        String action;
+        if (restricted) {
+            userService.restrict(id, reason);
+            action = "계정 제한";
+        } else {
+            userService.unrestrict(id);
+            action = "계정 제한 해제";
+        }
+        notificationService.notify(id, NotificationType.REPORT_ACTION, null, NotificationTargetType.USER, id,
+                reason == null ? action : action + ". 사유: " + reason);
     }
 }

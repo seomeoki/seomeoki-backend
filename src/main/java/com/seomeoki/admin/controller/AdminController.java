@@ -12,7 +12,6 @@ import com.seomeoki.report.dto.ReportResponse;
 import com.seomeoki.report.service.ReportService;
 import com.seomeoki.search.dto.EmptySearchQuery;
 import com.seomeoki.search.service.SearchService;
-import com.seomeoki.user.service.UserService;
 import com.seomeoki.wiki.service.WikiService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -36,15 +35,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminController {
 
     private final ReportService reportService;
-    private final UserService userService;
     private final WikiService wikiService;
     private final SearchService searchService;
     private final AdminService adminService;
 
-    public AdminController(ReportService reportService, UserService userService,
+    public AdminController(ReportService reportService,
             WikiService wikiService, SearchService searchService, AdminService adminService) {
         this.reportService = reportService;
-        this.userService = userService;
         this.wikiService = wikiService;
         this.searchService = searchService;
         this.adminService = adminService;
@@ -73,11 +70,7 @@ public class AdminController {
     @PatchMapping("/users/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void user(@PathVariable Long id, @Valid @RequestBody AdminUserRequest req) {
-        if (req.restricted()) {
-            userService.restrict(id, req.reason());
-        } else {
-            userService.unrestrict(id);
-        }
+        adminService.updateUser(id, req.restricted(), req.reason());
     }
 
     @PatchMapping("/wiki/{slug}")
