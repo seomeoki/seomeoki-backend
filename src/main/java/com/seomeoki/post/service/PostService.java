@@ -389,6 +389,9 @@ public class PostService {
         if ((type == PostType.RECIPE || type == PostType.QUESTION) && unique.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "TOOL_REQUIRED", "레시피와 질문은 사용한 도구를 골라야 합니다");
         }
+        if (type == PostType.RECIPE && unique.values().stream().anyMatch(tool -> tool.modelName() == null)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "MODEL_NAME_REQUIRED", "레시피는 사용한 모델명을 입력해야 합니다");
+        }
         if (!unique.isEmpty()) {
             taxonomyService.activeTools(unique.keySet());
         }
