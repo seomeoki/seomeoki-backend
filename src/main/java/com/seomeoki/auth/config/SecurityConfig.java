@@ -11,15 +11,32 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
+import org.springframework.security.oauth2.client.endpoint.OAuth2AuthorizationCodeGrantRequest;
+import org.springframework.security.oauth2.client.endpoint.RestClientAuthorizationCodeTokenResponseClient;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
 import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.util.LinkedMultiValueMap;
 
 @Configuration
 public class SecurityConfig {
+
+    @Bean
+    OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> authorizationCodeTokenClient() {
+        var client = new RestClientAuthorizationCodeTokenResponseClient();
+        client.addParametersConverter(request -> {
+            var parameters = new LinkedMultiValueMap<String, String>();
+            if ("naver".equals(request.getClientRegistration().getRegistrationId())) {
+                parameters.add("state", request.getAuthorizationExchange().getAuthorizationRequest().getState());
+            }
+            return parameters;
+        });
+        return client;
+    }
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, SocialLoginService socialLoginService,
@@ -36,6 +53,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/users").hasAuthority(CurrentUserFilter.WRITE)
                         .requestMatchers(HttpMethod.GET, "/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/posts/*/copy", "/api/v1/auth/logout").permitAll()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/onboarding").authenticated()
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/users/me").authenticated()
                         // 제한된 회원도 탈퇴와 알림 읽음 처리는 할 수 있다
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/users/me").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/notifications/read").authenticated()

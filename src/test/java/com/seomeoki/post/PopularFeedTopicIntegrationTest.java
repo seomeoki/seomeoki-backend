@@ -12,7 +12,6 @@ import com.jayway.jsonpath.JsonPath;
 import com.seomeoki.IntegrationTest;
 import com.seomeoki.auth.LoginUser;
 import com.seomeoki.post.service.PopularityJob;
-import com.seomeoki.user.entity.User;
 import com.seomeoki.user.repository.UserRepository;
 import java.util.List;
 import java.util.UUID;
@@ -46,7 +45,7 @@ class PopularFeedTopicIntegrationTest extends IntegrationTest {
         Long a = user();
         Long b = user();
         Long recipe = create(author, """
-                {"type":"RECIPE","title":"인기 레시피","topicId":8,"tools":[{"toolId":1}],
+                {"type":"RECIPE","title":"인기 레시피","topicId":8,"tools":[{"toolId":1,"modelName":"검증 모델"}],
                  "recipe":{"summary":"s","difficulty":"BEGINNER","prompt":"p","resultText":"r"}}""");
         Long liked = create(author, "{\"type\":\"TIP\",\"title\":\"좋아요만\",\"body\":\"b\",\"topicId\":8}");
         Long quiet = create(author, "{\"type\":\"STORY\",\"title\":\"조용한 글\",\"body\":\"b\",\"topicId\":8}");
@@ -144,7 +143,7 @@ class PopularFeedTopicIntegrationTest extends IntegrationTest {
     }
 
     private Long user() {
-        return userRepository.save(User.newMember()).getId();
+        return userRepository.save(onboardedMember()).getId();
     }
 
     private Long create(Long userId, String body) throws Exception {
