@@ -33,6 +33,7 @@ services:
         condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: prod
+      SERVER_PORT: 8080
       SERVER_FORWARD_HEADERS_STRATEGY: native
       DB_URL: jdbc:postgresql://db:5432/seomeoki
       DB_USERNAME: seomeoki
@@ -43,8 +44,11 @@ services:
       KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:?}
       NAVER_CLIENT_ID: ${NAVER_CLIENT_ID:?}
       NAVER_CLIENT_SECRET: ${NAVER_CLIENT_SECRET:?}
+      LOGIN_SUCCESS_URL: ${LOGIN_SUCCESS_URL:-/}
+      LOGIN_FAILURE_URL: ${LOGIN_FAILURE_URL:-/?loginError=true}
       # 브라우저가 서명된 주소로 바로 올리므로 공개 주소로 서명한다
       STORAGE_ENDPOINT: ${PUBLIC_ORIGIN:?}
+      STORAGE_REGION: ${STORAGE_REGION:-us-east-1}
       STORAGE_BUCKET: seomeoki
       STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:?}
       STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:?}

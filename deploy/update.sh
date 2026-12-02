@@ -25,6 +25,15 @@ switch() {
     API_IMAGE=seomeoki-api:$(basename "$dir") stack "$dir" up -d --no-deps --force-recreate web &&
     healthy
 }
+bucket_ready() {
+  API_IMAGE=seomeoki-api:$sha stack "$here" exec -T s3 sh -c 'echo "s3.bucket.list" | weed shell' 2>/dev/null | grep -qw seomeoki
+}
+ensure_bucket() {
+  bucket_ready || {
+    API_IMAGE=seomeoki-api:$sha stack "$here" exec -T s3 sh -c 'echo "s3.bucket.create -name seomeoki" | weed shell' >/dev/null &&
+      bucket_ready
+  }
+}
 
 here=$(pwd)
 previous=$(cat "$root/api-sha" 2>/dev/null || true)
@@ -38,12 +47,16 @@ cat > "$root/s3.json" <<JSON
 ]}
 JSON
 mkdir -p "$root/web"
+install -m 755 receive.sh "$root/receive.sh.next"
+printf '%s\n' "$sha" > "$root/api-sha.next"
+trap 'rm -f "$root/receive.sh.next" "$root/api-sha.next"' EXIT
 
-if ! switch "$here"; then
-  echo "새 API 교체나 응답 확인에 실패했습니다" >&2
+if ! { switch "$here" && ensure_bucket && mv -f "$root/receive.sh.next" "$root/receive.sh" && mv -f "$root/api-sha.next" "$root/api-sha"; }; then
+  echo "새 API 또는 이미지 저장소를 확인하지 못했습니다" >&2
   API_IMAGE=seomeoki-api:$sha stack "$here" logs --tail 80 api >&2 || true
   prev_dir=$root/api/releases/$previous
   if [[ -n $previous && -d $prev_dir ]] && switch "$prev_dir"; then
+    install -m 755 "$prev_dir/receive.sh" "$root/receive.sh"
     echo "이전 묶음으로 되돌림 $previous" >&2
   elif [[ -n $previous ]]; then
     echo "이전 묶음 복구에도 실패했습니다" >&2
@@ -51,13 +64,5 @@ if ! switch "$here"; then
   exit 1
 fi
 
-# 버킷이 없으면 만든다
-API_IMAGE=seomeoki-api:$sha
-export API_IMAGE
-stack "$here" exec -T s3 sh -c 'echo "s3.bucket.list" | weed shell' 2>/dev/null | grep -qw seomeoki ||
-  stack "$here" exec -T s3 sh -c 'echo "s3.bucket.create -name seomeoki" | weed shell' >/dev/null 2>&1
-
-install -m 755 receive.sh "$root/receive.sh"
-echo "$sha" > "$root/api-sha"
 docker image ls seomeoki-api --format '{{.Repository}}:{{.Tag}}' |
   grep -vxF -e "seomeoki-api:$sha" -e "seomeoki-api:${previous:-none}" | xargs -r docker rmi >/dev/null || true
