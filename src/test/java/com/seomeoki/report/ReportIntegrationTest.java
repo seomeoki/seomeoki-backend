@@ -19,6 +19,7 @@ import com.seomeoki.user.entity.User;
 import com.seomeoki.user.entity.UserRole;
 import com.seomeoki.user.repository.UserRepository;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -130,22 +131,23 @@ class ReportIntegrationTest extends IntegrationTest {
         Long postComment = reportedComment(author, reporter, "POST", post);
         Long wikiComment = reportedComment(author, reporter, "WIKI", wiki);
         String list = "/api/v1/admin/reports";
-        mvc.perform(get(list).with(login(admin)).param("size", "50"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items[?(@.targetType == 'COMMENT' && @.targetId == " + postComment
-                        + ")].targetPath").value(List.of("/posts/" + post + "#comment-" + postComment)))
-                .andExpect(jsonPath("$.items[?(@.targetType == 'COMMENT' && @.targetId == " + wikiComment
-                        + ")].targetPath").value(List.of("/wiki/" + slug + "#comment-" + wikiComment)));
+        String initial = mvc.perform(get(list).with(login(admin)).param("size", "50"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(commentPath(initial, postComment)).isEqualTo("/posts/" + post + "#comment-" + postComment);
+        assertThat(commentPath(initial, wikiComment)).isEqualTo("/wiki/" + slug + "#comment-" + wikiComment);
         jdbc.update("update posts set status = 'DELETED' where id = ?", post);
         jdbc.update("update wiki_documents set slug = ? where id = ?", slug + "-1", wiki);
         String json = mvc.perform(get(list).with(login(admin)).param("size", "50"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        List<String> postPaths = JsonPath.read(json, "$.items[?(@.targetType == 'COMMENT' && @.targetId == "
-                + postComment + ")].targetPath");
-        assertThat(postPaths).containsExactly((String) null);
-        List<String> wikiPaths = JsonPath.read(json, "$.items[?(@.targetType == 'COMMENT' && @.targetId == "
-                + wikiComment + ")].targetPath");
-        assertThat(wikiPaths).containsExactly("/wiki/" + slug + "-1#comment-" + wikiComment);
+        assertThat(commentPath(json, postComment)).isNull();
+        assertThat(commentPath(json, wikiComment)).isEqualTo("/wiki/" + slug + "-1#comment-" + wikiComment);
+    }
+
+    private static String commentPath(String json, long commentId) {
+        List<Map<String, Object>> items = JsonPath.read(json, "$.items");
+        Map<String, Object> report = items.stream().filter(item -> "COMMENT".equals(item.get("targetType"))
+                && ((Number) item.get("targetId")).longValue() == commentId).findFirst().orElseThrow();
+        return (String) report.get("targetPath");
     }
 
     private Long reportedComment(Long author, Long reporter, String type, Long target) throws Exception {
