@@ -11,7 +11,8 @@ import java.util.List;
 
 public record PostCreateRequest(
         @NotNull PostType type,
-        @NotBlank @Size(max = 100) String title,
+        // 레시피와 질문만 필수. 서비스에서 확인한다
+        @Size(max = 100) String title,
         // 레시피가 아니면 서비스에서 필수로 확인한다
         @Size(max = 20000) String body,
         Long topicId,

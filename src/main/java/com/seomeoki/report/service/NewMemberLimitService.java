@@ -60,6 +60,15 @@ public class NewMemberLimitService {
         }
     }
 
+    // 글을 고칠 때는 하루 글 수는 보지 않고 외부 링크 수만 본다
+    @Transactional(readOnly = true)
+    public void checkLinksAllowed(Long userId, String body) {
+        if (isNewMember(userId) && countLinks(body) > maxLinks) {
+            throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "NEW_MEMBER_LINK_LIMIT",
+                    "가입 후 " + days + "일 동안은 글마다 외부 링크를 " + maxLinks + "개까지 넣을 수 있습니다");
+        }
+    }
+
     static int countLinks(String body) {
         if (body == null) {
             return 0;
