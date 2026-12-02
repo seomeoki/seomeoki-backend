@@ -1,0 +1,187 @@
+package com.seomeoki.post;
+
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.jayway.jsonpath.JsonPath;
+import com.seomeoki.IntegrationTest;
+import com.seomeoki.auth.LoginUser;
+import com.seomeoki.post.service.PostService;
+import com.seomeoki.user.entity.User;
+import com.seomeoki.user.entity.UserStatus;
+import com.seomeoki.user.repository.UserRepository;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+
+class PostIntegrationTest extends IntegrationTest {
+
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    UserRepository userRepository;
+
+    @Autowired
+    PostService postService;
+
+    Long author;
+    Long other;
+
+    @BeforeEach
+    void setUp() {
+        author = userRepository.save(User.newMember()).getId();
+        other = userRepository.save(User.newMember()).getId();
+    }
+
+    @Test
+    void createAndReadPost() throws Exception {
+        Long id = create(author, """
+                {"type":"TIP","title":"팁 제목","body":"본문","topicId":7,
+                 "tags":["#claude"," 프롬프트 ","claude"],"imageUrls":["https://img.example/a.png"]}
+                """);
+        mvc.perform(get("/api/v1/posts/" + id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value("TIP"))
+                .andExpect(jsonPath("$.author.id").value(author))
+                .andExpect(jsonPath("$.topicId").value(7))
+                .andExpect(jsonPath("$.tags.length()").value(2))
+                .andExpect(jsonPath("$.tags[0]").value("claude"))
+                .andExpect(jsonPath("$.imageUrls[0]").value("https://img.example/a.png"))
+                .andExpect(jsonPath("$.likeCount").value(0));
+    }
+
+    @Test
+    void visitorCannotWrite() throws Exception {
+        mvc.perform(post("/api/v1/posts").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"STORY\",\"title\":\"t\",\"body\":\"b\"}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void validatesInput() throws Exception {
+        mvc.perform(json(post("/api/v1/posts"), author,
+                        "{\"type\":\"STORY\",\"title\":\" \",\"body\":\"b\",\"tags\":[\"a\",\"b\",\"c\",\"d\",\"e\",\"f\"]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.fieldErrors.length()").value(2));
+        mvc.perform(json(post("/api/v1/posts"), author, "{\"type\":\"RECIPE\",\"title\":\"t\",\"body\":\"b\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("RECIPE_NOT_SUPPORTED"));
+        mvc.perform(json(post("/api/v1/posts"), author,
+                        "{\"type\":\"STORY\",\"title\":\"t\",\"body\":\"b\",\"usedRecipeId\":1}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("USED_RECIPE_NOT_ALLOWED"));
+    }
+
+    @Test
+    void secretBlocksSaveUntilConfirmed() throws Exception {
+        String body = "{\"type\":\"STORY\",\"title\":\"t\",\"body\":\"설정\\nOPENAI_API_KEY=sk-abcdefghijklmnopqrstuvwxyz\"%s}";
+        mvc.perform(json(post("/api/v1/posts"), author, body.formatted("")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("SECRET_DETECTED"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("body"))
+                .andExpect(jsonPath("$.fieldErrors[0].message").value("2번째 줄에 API 키 형태의 값이 있습니다"));
+        mvc.perform(json(post("/api/v1/posts"), author, body.formatted(",\"confirm\":true")))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void listFiltersAndPagesByCursor() throws Exception {
+        Long topic = System.nanoTime();
+        Long q1 = create(author, "{\"type\":\"QUESTION\",\"title\":\"q1\",\"body\":\"b\",\"topicId\":" + topic + "}");
+        Long s1 = create(author, "{\"type\":\"STORY\",\"title\":\"s1\",\"body\":\"b\",\"topicId\":" + topic + "}");
+        Long q2 = create(author, "{\"type\":\"QUESTION\",\"title\":\"q2\",\"body\":\"b\",\"topicId\":" + topic + "}");
+
+        String first = mvc.perform(get("/api/v1/posts").param("topic", topic.toString()).param("size", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(q2))
+                .andExpect(jsonPath("$.items[1].id").value(s1))
+                .andExpect(jsonPath("$.nextCursor").value(s1.toString()))
+                .andReturn().getResponse().getContentAsString();
+        String cursor = JsonPath.read(first, "$.nextCursor");
+        mvc.perform(get("/api/v1/posts").param("topic", topic.toString()).param("size", "2").param("cursor", cursor))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(q1))
+                .andExpect(jsonPath("$.nextCursor").doesNotExist());
+
+        mvc.perform(get("/api/v1/posts").param("topic", topic.toString()).param("type", "QUESTION")
+                        .param("unanswered", "true"))
+                .andExpect(jsonPath("$.items.length()").value(2));
+
+        postService.hide(q2);
+        mvc.perform(get("/api/v1/posts").param("topic", topic.toString()))
+                .andExpect(jsonPath("$.items.length()").value(2));
+        mvc.perform(get("/api/v1/posts/" + q2)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void onlyAuthorUpdatesAndDeletes() throws Exception {
+        Long id = create(author, "{\"type\":\"STORY\",\"title\":\"원래\",\"body\":\"b\",\"tags\":[\"x\"]}");
+
+        mvc.perform(json(patch("/api/v1/posts/" + id), other, "{\"title\":\"남이 수정\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("NOT_POST_AUTHOR"));
+        mvc.perform(json(patch("/api/v1/posts/" + id), author, "{\"title\":\"바꿈\",\"tags\":[]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("바꿈"))
+                .andExpect(jsonPath("$.body").value("b"))
+                .andExpect(jsonPath("$.tags.length()").value(0));
+
+        mvc.perform(delete("/api/v1/posts/" + id).with(login(other)).with(csrf()))
+                .andExpect(status().isForbidden());
+        mvc.perform(delete("/api/v1/posts/" + id).with(login(author)).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1/posts/" + id)).andExpect(status().isNotFound());
+        mvc.perform(json(patch("/api/v1/posts/" + id), author, "{\"title\":\"x\"}"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void withdrawnAuthorIsAnonymousAndPostsCanBeDeletedAll() throws Exception {
+        Long kept = create(author, "{\"type\":\"STORY\",\"title\":\"남김\",\"body\":\"b\"}");
+        Long hidden = create(other, "{\"type\":\"STORY\",\"title\":\"숨김\",\"body\":\"b\"}");
+        Long shown = create(other, "{\"type\":\"TIP\",\"title\":\"게시\",\"body\":\"b\"}");
+        postService.hide(hidden);
+
+        User withdrawn = userRepository.findById(author).orElseThrow();
+        withdrawn.changeStatus(UserStatus.WITHDRAWN);
+        userRepository.save(withdrawn);
+        mvc.perform(get("/api/v1/posts/" + kept))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.author.id").doesNotExist())
+                .andExpect(jsonPath("$.author.nickname").doesNotExist())
+                .andExpect(jsonPath("$.author.withdrawn").value(true));
+
+        org.assertj.core.api.Assertions.assertThat(postService.deleteAllByAuthor(other)).isEqualTo(2);
+        mvc.perform(get("/api/v1/posts/" + shown)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/posts/" + kept)).andExpect(status().isOk());
+    }
+
+    private Long create(Long userId, String body) throws Exception {
+        String res = mvc.perform(json(post("/api/v1/posts"), userId, body))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return ((Number) JsonPath.read(res, "$.id")).longValue();
+    }
+
+    private MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder req, Long userId, String body) {
+        return req.with(login(userId)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body);
+    }
+
+    private RequestPostProcessor login(Long id) {
+        return authentication(new UsernamePasswordAuthenticationToken(new LoginUser(id), null, List.of()));
+    }
+}
