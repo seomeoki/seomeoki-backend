@@ -101,6 +101,53 @@ class WikiIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void limitsSummaryForNewRevisions() throws Exception {
+        Long member = newUser(UserRole.MEMBER);
+        String create = """
+                {"title":"요약 %s","kind":"TERM","body":"기록","summary":"%s"}
+                """;
+        String title = unique();
+        String summary = "가".repeat(80);
+        mvc.perform(post("/api/v1/wiki").with(login(member)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(create.formatted(title, summary + "나")))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[0].field").value("summary"));
+        String slug = slug(mvc.perform(post("/api/v1/wiki").with(login(member)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(create.formatted(title, summary)))
+                .andExpect(status().isCreated()));
+        String edit = """
+                {"body":"바뀐 내용","baseRevisionNo":1,"summary":"%s"}
+                """;
+        mvc.perform(put("/api/v1/wiki/" + slug).with(login(member)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(edit.formatted(summary + "나")))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[0].field").value("summary"));
+        mvc.perform(put("/api/v1/wiki/" + slug).with(login(member)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(edit.formatted(summary)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.revisionNo").value(2));
+    }
+
+    @Test
+    void appliesNewMemberLinkLimitWhenPublishingAWikiRevision() throws Exception {
+        Long fresh = newUser(UserRole.MEMBER);
+        Long established = newUser(UserRole.MEMBER);
+        jdbc.update("update users set created_at = now() - interval '8 days' where id = ?", established);
+        String two = "https://example.com/a https://example.com/b";
+        String three = two + " https://example.com/c";
+        String title = "위키 검증 " + unique();
+        create(fresh, title, three).andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("NEW_MEMBER_LINK_LIMIT"));
+        String slug = slug(create(established, title, three).andExpect(status().isCreated()));
+        edit(fresh, slug, three, 1).andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("NEW_MEMBER_LINK_LIMIT"));
+        edit(fresh, slug, two, 1).andExpect(status().isOk());
+        revert(fresh, slug, 1, 2).andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("NEW_MEMBER_LINK_LIMIT"));
+        for (int base = 2; base <= 5; base++) {
+            edit(fresh, slug, two, base).andExpect(status().isOk()).andExpect(jsonPath("$.revisionNo").value(base + 1));
+        }
+        revert(established, slug, 1, 6).andExpect(status().isOk()).andExpect(jsonPath("$.body").value(three));
+    }
+
+    @Test
     void concurrentEditsOnSameBaseSaveOnlyOne() throws Exception {
         Long a = newUser(UserRole.MEMBER);
         String slug = slug(create(a, "동시 " + unique(), "원본"));
