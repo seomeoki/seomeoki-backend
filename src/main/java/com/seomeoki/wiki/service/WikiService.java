@@ -3,6 +3,7 @@ package com.seomeoki.wiki.service;
 import com.seomeoki.common.ApiException;
 import com.seomeoki.common.CursorPage;
 import com.seomeoki.common.SecretScanner;
+import com.seomeoki.report.service.NewMemberLimitService;
 import com.seomeoki.wiki.WikiKind;
 import com.seomeoki.wiki.dto.RevisionResponse;
 import com.seomeoki.wiki.dto.WikiCreateRequest;
@@ -30,12 +31,14 @@ public class WikiService {
     private final WikiDocumentRepository documentRepository;
     private final WikiRevisionRepository revisionRepository;
     private final WikiQueryRepository queryRepository;
+    private final NewMemberLimitService newMemberLimitService;
 
     public WikiService(WikiDocumentRepository documentRepository, WikiRevisionRepository revisionRepository,
-            WikiQueryRepository queryRepository) {
+            WikiQueryRepository queryRepository, NewMemberLimitService newMemberLimitService) {
         this.documentRepository = documentRepository;
         this.revisionRepository = revisionRepository;
         this.queryRepository = queryRepository;
+        this.newMemberLimitService = newMemberLimitService;
     }
 
     // 제목의 공백을 하이픈으로 바꾸고 영문은 소문자로 둔다
@@ -46,6 +49,7 @@ public class WikiService {
     @Transactional
     public WikiDocumentResponse create(Long editorId, WikiCreateRequest req) {
         scan(req.body(), req.summary(), Boolean.TRUE.equals(req.confirm()));
+        newMemberLimitService.checkLinksAllowed(editorId, req.body());
         String slug = slugOf(req.title());
         if (documentRepository.existsBySlug(slug)) {
             throw new ApiException(HttpStatus.CONFLICT, "WIKI_SLUG_TAKEN", "같은 이름의 문서가 이미 있습니다");
@@ -74,6 +78,7 @@ public class WikiService {
     public WikiDocumentResponse edit(Long editorId, boolean admin, String slug, WikiEditRequest req) {
         scan(req.body(), req.summary(), Boolean.TRUE.equals(req.confirm()));
         WikiDocument doc = lockForWrite(slug, admin, req.baseRevisionNo());
+        newMemberLimitService.checkLinksAllowed(editorId, req.body());
         revisionRepository.save(WikiRevision.of(doc.getId(), editorId, doc.nextRevision(), req.body(),
                 req.summary(), null));
         return get(slug);
@@ -88,6 +93,7 @@ public class WikiService {
         }
         WikiRevision target = revisionRepository.findByDocumentIdAndRevisionNo(doc.getId(), req.revisionNo())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "WIKI_REVISION_NOT_FOUND", "판을 찾을 수 없습니다"));
+        newMemberLimitService.checkLinksAllowed(editorId, target.getBody());
         revisionRepository.save(WikiRevision.of(doc.getId(), editorId, doc.nextRevision(), target.getBody(),
                 req.revisionNo() + "판으로 되돌림", req.revisionNo()));
         return get(slug);
