@@ -1,5 +1,7 @@
 package com.seomeoki.common;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -14,7 +16,9 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -36,7 +40,7 @@ class GlobalExceptionHandlerTest extends IntegrationTest {
 
     @Test
     void validationErrorListsFields() throws Exception {
-        mvc.perform(post("/test/body").contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"\"}"))
+        mvc.perform(post("/test/body").contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"\"}").with(writer()).with(csrf()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("name"));
@@ -44,7 +48,7 @@ class GlobalExceptionHandlerTest extends IntegrationTest {
 
     @Test
     void brokenJsonIsBadRequest() throws Exception {
-        mvc.perform(post("/test/body").contentType(MediaType.APPLICATION_JSON).content("{"))
+        mvc.perform(post("/test/body").contentType(MediaType.APPLICATION_JSON).content("{").with(writer()).with(csrf()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
     }
@@ -54,6 +58,11 @@ class GlobalExceptionHandlerTest extends IntegrationTest {
         mvc.perform(get("/no/such/path"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    // 보안 설정을 통과하는 쓰기 권한 사용자
+    private static RequestPostProcessor writer() {
+        return user("writer").authorities(new SimpleGrantedAuthority("WRITE"));
     }
 
     record Body(@NotBlank String name) {
