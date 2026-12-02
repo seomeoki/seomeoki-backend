@@ -71,3 +71,10 @@ app:
     stale-after: 90d
     fail-streak: 3
     cron: "0 0 4 * * *"
+
+# API 문서와 호출 화면. /swagger-ui/index.html
+springdoc:
+  swagger-ui:
+    # 쓰기 요청에 XSRF-TOKEN 쿠키를 헤더로 넣는다
+    csrf:
+      enabled: true
