@@ -24,12 +24,15 @@ import com.seomeoki.post.entity.Tag;
 import com.seomeoki.post.repository.PostRepository;
 import com.seomeoki.post.repository.TagRepository;
 import com.seomeoki.reaction.repository.ReactionRepository;
+import com.seomeoki.report.service.NewMemberLimitService;
 import com.seomeoki.recipe.dto.RecipeRequest;
 import com.seomeoki.recipe.entity.RecipeDetail;
 import com.seomeoki.recipe.service.RecipeService;
 import com.seomeoki.taxonomy.dto.TaxonomyItem;
 import com.seomeoki.taxonomy.service.TaxonomyService;
+import com.seomeoki.user.entity.UserRole;
 import com.seomeoki.user.repository.UserRepository;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -57,6 +60,7 @@ public class PostService {
     private final FollowService followService;
     private final TaxonomyService taxonomyService;
     private final NotificationService notificationService;
+    private final NewMemberLimitService newMemberLimitService;
 
     @Transactional
     public PostDetailResponse create(Long userId, PostCreateRequest req) {
@@ -83,12 +87,28 @@ public class PostService {
 
     // 로그인한 회원이면 좋아요와 저장 여부를 함께 담는다
     @Transactional(readOnly = true)
+    // 삭제된 글은 410, 숨긴 글은 403. 숨긴 글도 작성자와 운영자에게는 상태와 사유를 담아 보여 준다
     public PostDetailResponse get(Long id, Long viewerId) {
-        Post post = published(id);
+        Post post = find(id);
+        if (post.getStatus() == PostStatus.DELETED) {
+            throw new ApiException(HttpStatus.GONE, "POST_DELETED", "삭제된 글입니다");
+        }
+        Long authorId = post.getAuthor().getId();
+        if (post.getStatus() == PostStatus.HIDDEN && !authorId.equals(viewerId) && !isAdmin(viewerId)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "POST_HIDDEN", "숨겨진 글입니다");
+        }
         PostDetailResponse.Viewer viewer = viewerId == null ? null : new PostDetailResponse.Viewer(
                 reactionRepository.exists(ReactionRepository.Kind.LIKE, viewerId, id),
-                reactionRepository.exists(ReactionRepository.Kind.SAVE, viewerId, id));
-        return PostDetailResponse.from(post, recipeOf(post), toolNames()).withViewer(viewer);
+                reactionRepository.exists(ReactionRepository.Kind.SAVE, viewerId, id),
+                !authorId.equals(viewerId) && followService.stats(authorId, viewerId).following());
+        return PostDetailResponse.from(post, recipeOf(post), toolNames())
+                .with(newMemberLimitService.isNewMember(authorId), viewer);
+    }
+
+    // UserService가 이 서비스를 쓰므로 순환을 피하려고 회원 저장소로 직접 확인한다
+    private boolean isAdmin(Long userId) {
+        return userId != null && userRepository.findById(userId)
+                .map(u -> u.getRole() == UserRole.ADMIN).orElse(false);
     }
 
     @Transactional(readOnly = true)
@@ -106,6 +126,8 @@ public class PostService {
         Long topicId = q.topic() == null ? null : topicIdOf(q.topic());
         Long toolId = q.tool() == null ? null : toolIdOf(q.tool());
         Limit limit = Limit.of(q.size() + 1);
+        // 필터 없는 전체 피드에서는 고정 글을 첫 쪽 맨 위에 따로 두고 아래 목록에서 뺀다
+        boolean pinnedOnTop = !following && q.type() == null && topicId == null && toolId == null && !q.unanswered();
         if ("popular".equals(q.sort())) {
             Integer score = null;
             Long id = null;
@@ -119,10 +141,11 @@ public class PostService {
                 }
             }
             List<Post> posts = postRepository.findPopular(PostStatus.PUBLISHED, q.type(), topicId, toolId, q.unanswered(),
-                    following, authors, score, id, limit);
+                    following, pinnedOnTop, authors, score, id, limit);
             Map<Long, Integer> scores = posts.stream()
                     .collect(Collectors.toMap(Post::getId, Post::getPopularityScore));
-            return CursorPage.of(summarize(posts), q.size(), p -> scores.get(p.id()) + "_" + p.id());
+            return withPinned(CursorPage.of(summarize(posts), q.size(), p -> scores.get(p.id()) + "_" + p.id()),
+                    pinnedOnTop && q.cursor() == null);
         }
         Long cursor;
         try {
@@ -131,8 +154,23 @@ public class PostService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CURSOR", "목록 위치가 올바르지 않습니다");
         }
         List<Post> posts = postRepository.findLatest(PostStatus.PUBLISHED, q.type(), topicId, toolId, q.unanswered(),
-                following, authors, cursor, limit);
-        return CursorPage.of(summarize(posts), q.size(), p -> String.valueOf(p.id()));
+                following, pinnedOnTop, authors, cursor, limit);
+        return withPinned(CursorPage.of(summarize(posts), q.size(), p -> String.valueOf(p.id())),
+                pinnedOnTop && q.cursor() == null);
+    }
+
+    // ponytail: 고정 글 개수는 결정 전이라 제한하지 않는다. 정해지면 findPinned에 Limit을 건다
+    private CursorPage<PostSummaryResponse> withPinned(CursorPage<PostSummaryResponse> page, boolean firstPage) {
+        if (!firstPage) {
+            return page;
+        }
+        List<PostSummaryResponse> pinned = summarize(postRepository.findPinned(PostStatus.PUBLISHED));
+        if (pinned.isEmpty()) {
+            return page;
+        }
+        List<PostSummaryResponse> items = new ArrayList<>(pinned);
+        items.addAll(page.items());
+        return new CursorPage<>(items, page.nextCursor());
     }
 
     // 주소에 쓰는 주제 slug를 id로 바꾼다
@@ -215,7 +253,18 @@ public class PostService {
 
     @Transactional
     public void hide(Long id) {
-        find(id).changeStatus(PostStatus.HIDDEN);
+        hide(id, null);
+    }
+
+    @Transactional
+    public void hide(Long id, String reason) {
+        find(id).hide(reason);
+    }
+
+    // 숨긴 글을 다시 게시한다
+    @Transactional
+    public void republish(Long id) {
+        find(id).republish();
     }
 
     @Transactional

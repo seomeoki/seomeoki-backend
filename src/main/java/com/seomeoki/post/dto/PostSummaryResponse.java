@@ -25,6 +25,7 @@ public record PostSummaryResponse(
         int likeCount,
         int commentCount,
         int saveCount,
+        boolean pinned,
         Instant createdAt) {
 
     private static final int EXCERPT_LENGTH = 150;
@@ -37,6 +38,6 @@ public record PostSummaryResponse(
                 AuthorResponse.from(p.getAuthor()), p.getTags().stream().map(Tag::getName).toList(), thumbnail,
                 recipeDetail == null ? null : RecipeCardResponse.from(recipeDetail),
                 p.getAcceptedCommentId() != null, p.getLikeCount(), p.getCommentCount(), p.getSaveCount(),
-                p.getCreatedAt());
+                p.getPinnedAt() != null, p.getCreatedAt());
     }
 }

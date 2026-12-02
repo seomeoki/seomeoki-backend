@@ -129,7 +129,7 @@ class PostIntegrationTest extends IntegrationTest {
         postService.hide(q2);
         mvc.perform(get("/api/v1/posts").param("topic", "daily-life"))
                 .andExpect(jsonPath("$.items.length()").value(2));
-        mvc.perform(get("/api/v1/posts/" + q2)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/posts/" + q2)).andExpect(status().isForbidden());
     }
 
     @Test
@@ -149,7 +149,7 @@ class PostIntegrationTest extends IntegrationTest {
                 .andExpect(status().isForbidden());
         mvc.perform(delete("/api/v1/posts/" + id).with(login(author)).with(csrf()))
                 .andExpect(status().isNoContent());
-        mvc.perform(get("/api/v1/posts/" + id)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/posts/" + id)).andExpect(status().isGone());
         mvc.perform(json(patch("/api/v1/posts/" + id), author, "{\"title\":\"x\"}"))
                 .andExpect(status().isNotFound());
     }
@@ -171,7 +171,7 @@ class PostIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.author.withdrawn").value(true));
 
         org.assertj.core.api.Assertions.assertThat(postService.deleteAllByAuthor(other)).isEqualTo(2);
-        mvc.perform(get("/api/v1/posts/" + shown)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/posts/" + shown)).andExpect(status().isGone());
         mvc.perform(get("/api/v1/posts/" + kept)).andExpect(status().isOk());
     }
 
