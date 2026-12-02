@@ -30,8 +30,7 @@ import com.seomeoki.recipe.entity.RecipeDetail;
 import com.seomeoki.recipe.service.RecipeService;
 import com.seomeoki.taxonomy.dto.TaxonomyItem;
 import com.seomeoki.taxonomy.service.TaxonomyService;
-import com.seomeoki.user.entity.UserRole;
-import com.seomeoki.user.entity.UserStatus;
+import com.seomeoki.user.entity.User;
 import com.seomeoki.user.repository.UserRepository;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -118,7 +117,7 @@ public class PostService {
     // UserService가 이 서비스를 쓰므로 순환을 피하려고 회원 저장소로 직접 확인한다
     private boolean isAdmin(Long userId) {
         return userId != null && userRepository.findById(userId)
-                .map(u -> u.getRole() == UserRole.ADMIN && u.getStatus() == UserStatus.ACTIVE).orElse(false);
+                .map(User::hasAdminAccess).orElse(false);
     }
 
     @Transactional(readOnly = true)

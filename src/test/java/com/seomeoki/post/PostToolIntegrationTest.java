@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.seomeoki.IntegrationTest;
 import com.seomeoki.auth.LoginUser;
-import com.seomeoki.user.entity.User;
 import com.seomeoki.user.repository.UserRepository;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -33,7 +32,7 @@ class PostToolIntegrationTest extends IntegrationTest {
 
     @Test
     void postsKeepToolsAndCanBeFilteredByToolSlug() throws Exception {
-        Long author = userRepository.save(User.newMember()).getId();
+        Long author = userRepository.save(onboardedMember()).getId();
         Long withGemini = create(author, """
                 {"type":"TIP","title":"제미나이 팁","body":"b",
                  "tools":[{"toolId":6,"modelName":" 2.5 Pro "},{"toolId":6,"modelName":"중복"},{"toolId":1}]}""");
@@ -62,7 +61,7 @@ class PostToolIntegrationTest extends IntegrationTest {
 
     @Test
     void toolsAreValidatedAndRequiredForRecipes() throws Exception {
-        Long author = userRepository.save(User.newMember()).getId();
+        Long author = userRepository.save(onboardedMember()).getId();
         mvc.perform(json(post("/api/v1/posts"), author,
                         "{\"type\":\"TIP\",\"title\":\"t\",\"body\":\"b\",\"tools\":[{\"toolId\":999}]}"))
                 .andExpect(jsonPath("$.code").value("TOOL_NOT_FOUND"));
@@ -75,7 +74,7 @@ class PostToolIntegrationTest extends IntegrationTest {
         mvc.perform(json(patch("/api/v1/posts/" + id), author, "{\"tools\":[]}"))
                 .andExpect(jsonPath("$.code").value("TOOL_REQUIRED"));
 
-        Long tester = userRepository.save(User.newMember()).getId();
+        Long tester = userRepository.save(onboardedMember()).getId();
         mvc.perform(json(post("/api/v1/posts/" + id + "/tried"), tester, "{\"success\":true,\"toolId\":999}"))
                 .andExpect(jsonPath("$.code").value("TOOL_NOT_FOUND"));
         mvc.perform(json(post("/api/v1/posts/" + id + "/tried"), tester, "{\"success\":true,\"toolId\":3}"))
