@@ -70,3 +70,17 @@ for failure in api_start api_health bucket; do
 done
 bash "$fixture/api/releases/$new/update.sh" "$new"
 test "$(cat "$fixture/api-sha")" = "$new"
+
+# 같은 커밋을 다시 빌드한 API 묶음은 새 묶음으로 바꿔 배포한다
+third=$(printf '%040d' 3)
+mkdir -p "$fixture/apibundle"
+cp "$repo"/deploy/{receive.sh,update.sh,compose.yaml,nginx.conf,Dockerfile} "$fixture/apibundle/"
+api() {
+  tar -cz -C "$fixture/apibundle" . | SSH_ORIGINAL_COMMAND="$1" bash "$fixture/receive.sh" api
+}
+echo jar1 > "$fixture/apibundle/app.jar"
+api "$third"
+echo jar2 > "$fixture/apibundle/app.jar"
+api "$third"
+test "$(cat "$fixture/api/releases/$third/app.jar")" = jar2
+test "$(cat "$fixture/api-sha")" = "$third"
