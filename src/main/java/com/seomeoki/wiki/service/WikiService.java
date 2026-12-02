@@ -134,6 +134,12 @@ public class WikiService {
         queryRepository.removeSource(writable(find(slug), admin).getId(), postId);
     }
 
+    // 주제별 공간의 관련 위키 문서. 위키에는 주제가 없어 근거 글의 주제로 묶는다
+    @Transactional(readOnly = true)
+    public List<WikiSummaryResponse> recentByTopic(Long topicId, int limit) {
+        return queryRepository.findByTopic(topicId, limit);
+    }
+
     // 위키 댓글이 슬러그를 문서 id로 바꿀 때 쓴다
     @Transactional(readOnly = true)
     public Long getDocumentId(String slug) {
