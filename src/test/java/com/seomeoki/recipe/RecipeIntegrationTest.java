@@ -71,7 +71,7 @@ class RecipeIntegrationTest extends IntegrationTest {
 
         // 결과물이 이 레시피를 사용했다고 연결할 수 있다
         mvc.perform(json(post("/api/v1/posts"), other,
-                        "{\"type\":\"RESULT\",\"title\":\"써 봤어요\",\"body\":\"결과\",\"usedRecipeId\":" + id + "}"))
+                        "{\"type\":\"RESULT\",\"title\":\"써 봤어요\",\"body\":\"결과 https://example.com/r\",\"usedRecipeId\":" + id + "}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.usedRecipe.id").value(id));
     }
