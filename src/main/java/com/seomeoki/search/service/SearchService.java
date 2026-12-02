@@ -5,6 +5,7 @@ import com.seomeoki.post.dto.PostSummaryResponse;
 import com.seomeoki.post.entity.PostType;
 import com.seomeoki.post.service.PostService;
 import com.seomeoki.search.SearchScope;
+import com.seomeoki.search.dto.EmptySearchQuery;
 import com.seomeoki.search.dto.SearchResponse;
 import com.seomeoki.search.dto.WikiSearchItem;
 import com.seomeoki.search.repository.SearchRepository;
@@ -50,6 +51,11 @@ public class SearchService {
                     + (wiki == null ? 0 : wiki.items().size()));
         }
         return new SearchResponse(query, posts, wiki);
+    }
+
+    @Transactional(readOnly = true)
+    public List<EmptySearchQuery> emptyQueries(int days) {
+        return searchRepository.findEmptyQueries(days);
     }
 
     // 글 카드는 홈 목록과 같은 응답을 글 쪽 일괄 조회로 만든다. 받은 순서가 유지된다

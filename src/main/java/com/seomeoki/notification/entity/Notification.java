@@ -34,6 +34,8 @@ public class Notification {
 
     private Long targetId;
 
+    private String message;
+
     private Instant readAt;
 
     private Instant createdAt;
