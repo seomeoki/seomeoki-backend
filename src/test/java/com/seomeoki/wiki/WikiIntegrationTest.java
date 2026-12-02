@@ -246,7 +246,11 @@ class WikiIntegrationTest extends IntegrationTest {
     @Test
     void recentByTopicUsesSourcePostTopics() throws Exception {
         Long a = newUser(UserRole.MEMBER);
-        long topic = 900000L + (long) (Math.random() * 99999);
+        // 글의 주제에 외래 키가 있어 실제 주제를 만든다
+        String topicSlug = "t" + unique();
+        long topic = jdbc.queryForObject(
+                "insert into topics (slug, name, sort_order, active) values (?, ?, 10000, false) returning id",
+                Long.class, topicSlug, topicSlug);
         String first = slug(create(a, "주제 첫 " + unique(), "본문"));
         String second = slug(create(a, "주제 둘 " + unique(), "본문"));
         String other = slug(create(a, "주제 밖 " + unique(), "본문"));
