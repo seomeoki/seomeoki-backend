@@ -118,6 +118,43 @@ class ReportIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void commentReportLinksUseTheCurrentParentAddress() throws Exception {
+        Long admin = newUser(UserRole.ADMIN);
+        Long author = newUser(UserRole.MEMBER);
+        Long reporter = newUser(UserRole.MEMBER);
+        Long post = newPost(author);
+        String slug = "wiki-" + UUID.randomUUID().toString().substring(0, 8);
+        Long wiki = jdbc.queryForObject("insert into wiki_documents (slug, title, kind) values (?, ?, 'TERM') returning id",
+                Long.class, slug, slug);
+        Long postComment = reportedComment(author, reporter, "POST", post);
+        Long wikiComment = reportedComment(author, reporter, "WIKI", wiki);
+        String list = "/api/v1/admin/reports";
+        mvc.perform(get(list).with(login(admin)).param("size", "50"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.targetType == 'COMMENT' && @.targetId == " + postComment
+                        + ")].targetPath").value(List.of("/posts/" + post + "#comment-" + postComment)))
+                .andExpect(jsonPath("$.items[?(@.targetType == 'COMMENT' && @.targetId == " + wikiComment
+                        + ")].targetPath").value(List.of("/wiki/" + slug + "#comment-" + wikiComment)));
+        jdbc.update("update posts set status = 'DELETED' where id = ?", post);
+        jdbc.update("update wiki_documents set slug = ? where id = ?", slug + "-1", wiki);
+        String json = mvc.perform(get(list).with(login(admin)).param("size", "50"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        List<String> postPaths = JsonPath.read(json, "$.items[?(@.targetType == 'COMMENT' && @.targetId == "
+                + postComment + ")].targetPath");
+        assertThat(postPaths).containsExactly((String) null);
+        List<String> wikiPaths = JsonPath.read(json, "$.items[?(@.targetType == 'COMMENT' && @.targetId == "
+                + wikiComment + ")].targetPath");
+        assertThat(wikiPaths).containsExactly("/wiki/" + slug + "-1#comment-" + wikiComment);
+    }
+
+    private Long reportedComment(Long author, Long reporter, String type, Long target) throws Exception {
+        Long id = jdbc.queryForObject("insert into comments (target_type, target_id, author_id, body, status)"
+                + " values (?, ?, ?, '검토 댓글', 'PUBLISHED') returning id", Long.class, type, target, author);
+        report(reporter, "COMMENT", id, "ABUSE").andExpect(status().isCreated());
+        return id;
+    }
+
+    @Test
     void hideReportedCommentAndNotifyCommenter() throws Exception {
         Long postAuthor = newUser(UserRole.MEMBER);
         Long commenter = newUser(UserRole.MEMBER);
