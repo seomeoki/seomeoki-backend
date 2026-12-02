@@ -13,7 +13,6 @@ import com.jayway.jsonpath.JsonPath;
 import com.seomeoki.IntegrationTest;
 import com.seomeoki.auth.LoginUser;
 import com.seomeoki.recipe.repository.CopyEventRepository;
-import com.seomeoki.user.entity.User;
 import com.seomeoki.user.repository.UserRepository;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,8 +47,8 @@ class RecipeIntegrationTest extends IntegrationTest {
 
     @BeforeEach
     void setUp() {
-        author = userRepository.save(User.newMember()).getId();
-        other = userRepository.save(User.newMember()).getId();
+        author = userRepository.save(onboardedMember()).getId();
+        other = userRepository.save(onboardedMember()).getId();
     }
 
     @Test

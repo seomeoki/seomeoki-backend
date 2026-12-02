@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.seomeoki.IntegrationTest;
 import com.seomeoki.auth.LoginUser;
-import com.seomeoki.user.entity.User;
 import com.seomeoki.user.repository.UserRepository;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,8 +39,8 @@ class TriedIntegrationTest extends IntegrationTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        author = userRepository.save(User.newMember()).getId();
-        user = userRepository.save(User.newMember()).getId();
+        author = userRepository.save(onboardedMember()).getId();
+        user = userRepository.save(onboardedMember()).getId();
         recipe = id(mvc.perform(json(post("/api/v1/posts"), author, """
                 {"type":"RECIPE","title":"레시피","topicId":1,"tools":[{"toolId":1}],
                  "recipe":{"summary":"s","difficulty":"BEGINNER","prompt":"p","resultText":"r"}}

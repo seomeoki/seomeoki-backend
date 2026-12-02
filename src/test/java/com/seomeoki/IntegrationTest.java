@@ -1,5 +1,8 @@
 package com.seomeoki;
 
+import com.seomeoki.user.entity.User;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
@@ -11,4 +14,12 @@ import org.springframework.context.annotation.Import;
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 public abstract class IntegrationTest {
+
+    private static final AtomicInteger MEMBER_NUMBER = new AtomicInteger();
+
+    protected static User onboardedMember() {
+        User user = User.newMember();
+        user.onboard("검증회원" + MEMBER_NUMBER.incrementAndGet(), List.of(), List.of());
+        return user;
+    }
 }

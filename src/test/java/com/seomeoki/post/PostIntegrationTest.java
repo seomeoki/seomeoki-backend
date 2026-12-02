@@ -42,8 +42,8 @@ class PostIntegrationTest extends IntegrationTest {
 
     @BeforeEach
     void setUp() {
-        author = userRepository.save(User.newMember()).getId();
-        other = userRepository.save(User.newMember()).getId();
+        author = userRepository.save(onboardedMember()).getId();
+        other = userRepository.save(onboardedMember()).getId();
     }
 
     @Test
