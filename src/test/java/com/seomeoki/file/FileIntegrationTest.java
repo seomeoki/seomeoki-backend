@@ -11,7 +11,6 @@ import com.jayway.jsonpath.JsonPath;
 import com.seomeoki.IntegrationTest;
 import com.seomeoki.auth.LoginUser;
 import com.seomeoki.file.service.FileService;
-import com.seomeoki.user.entity.User;
 import com.seomeoki.user.repository.UserRepository;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -32,7 +31,7 @@ class FileIntegrationTest extends IntegrationTest {
 
     @Test
     void presignsImageUploadForMember() throws Exception {
-        Long id = userRepository.save(User.newMember()).getId();
+        Long id = userRepository.save(onboardedMember()).getId();
         String res = mvc.perform(post("/api/v1/files/presign").with(login(id)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"contentType\":\"image/png\",\"size\":1024}"))
                 .andExpect(status().isOk())
@@ -50,7 +49,7 @@ class FileIntegrationTest extends IntegrationTest {
 
     @Test
     void rejectsWrongTypeSizeAndVisitor() throws Exception {
-        Long id = userRepository.save(User.newMember()).getId();
+        Long id = userRepository.save(onboardedMember()).getId();
         mvc.perform(post("/api/v1/files/presign").with(login(id)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"contentType\":\"image/svg+xml\",\"size\":10}"))
                 .andExpect(status().isBadRequest())

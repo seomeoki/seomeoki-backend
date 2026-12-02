@@ -8,6 +8,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.MapsId;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
@@ -34,6 +35,14 @@ public class RecipeDetail {
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "post_id")
     private Post post;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "source_recipe_id")
+    private Post sourceRecipe;
+
+    public void changeSourceRecipe(Post sourceRecipe) {
+        this.sourceRecipe = sourceRecipe;
+    }
 
     private String summary;
 

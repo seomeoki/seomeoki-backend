@@ -3,11 +3,14 @@ package com.seomeoki.post.repository;
 import com.seomeoki.post.entity.Post;
 import com.seomeoki.post.entity.PostStatus;
 import com.seomeoki.post.entity.PostType;
+import com.seomeoki.recipe.entity.DevStage;
+import jakarta.persistence.LockModeType;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
@@ -18,6 +21,8 @@ public interface PostRepository extends JpaRepository<Post, Long> {
               and (:type is null or p.type = :type)
               and (:topicId is null or p.topicId = :topicId)
               and (:toolId is null or :toolId in (select t.toolId from Post p2 join p2.tools t where p2.id = p.id))
+              and (:devStage is null or exists (select r.postId from RecipeDetail r
+                   where r.postId = p.id and r.devStage = :devStage))
               and (:unanswered = false or (p.type = com.seomeoki.post.entity.PostType.QUESTION
                    and p.acceptedCommentId is null))
               and (:following = false or p.author.id in :authorIds)
@@ -29,8 +34,8 @@ public interface PostRepository extends JpaRepository<Post, Long> {
               and (:cursor is null or p.id < :cursor)
             order by p.id desc
             """)
-    List<Post> findLatest(PostStatus status, PostType type, Long topicId, Long toolId, boolean unanswered, boolean following,
-            boolean excludePinned, Collection<Long> authorIds, Long cursor, Limit limit);
+    List<Post> findLatest(PostStatus status, PostType type, Long topicId, Long toolId, DevStage devStage, boolean unanswered,
+            boolean following, boolean excludePinned, Collection<Long> authorIds, Long cursor, Limit limit);
 
     // 인기순 목록. 점수와 id를 함께 커서로 쓴다
     @Query("select p from Post p join fetch p.author where " + FILTERS + """
@@ -38,8 +43,8 @@ public interface PostRepository extends JpaRepository<Post, Long> {
                    or (p.popularityScore = :cursorScore and p.id < :cursorId))
             order by p.popularityScore desc, p.id desc
             """)
-    List<Post> findPopular(PostStatus status, PostType type, Long topicId, Long toolId, boolean unanswered, boolean following,
-            boolean excludePinned, Collection<Long> authorIds, Integer cursorScore, Long cursorId, Limit limit);
+    List<Post> findPopular(PostStatus status, PostType type, Long topicId, Long toolId, DevStage devStage, boolean unanswered,
+            boolean following, boolean excludePinned, Collection<Long> authorIds, Integer cursorScore, Long cursorId, Limit limit);
 
     // 필터 없는 전체 피드 첫 쪽 맨 위에 올리는 고정 글. 최근에 고정한 글부터
     @Query("select p from Post p join fetch p.author where p.status = :status and p.pinnedAt is not null order by p.pinnedAt desc")
@@ -58,6 +63,10 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     List<Post> findAllWithAuthor(Collection<Long> ids, PostStatus status);
 
     long countByStatusAndPinnedAtIsNotNull(PostStatus status);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Post p where p.id = :id")
+    Optional<Post> findForModeration(Long id);
 
     @Query("select p.author.id from Post p where p.id = :id")
     Optional<Long> findAuthorId(Long id);

@@ -5,6 +5,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -18,6 +19,8 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -32,6 +35,9 @@ class AuthIntegrationTest extends IntegrationTest {
 
     @Autowired
     UserRepository userRepository;
+
+    @Autowired
+    JdbcTemplate jdbc;
 
     @Test
     void sameSocialAccountLogsIntoSameUser() {
@@ -56,12 +62,46 @@ class AuthIntegrationTest extends IntegrationTest {
 
     @Test
     void meReturnsCurrentUser() throws Exception {
-        Long id = newUser(UserStatus.ACTIVE, UserRole.MEMBER);
+        Long id = userRepository.save(User.newMember()).getId();
         mvc.perform(get("/api/v1/auth/me").with(login(id)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(id))
                 .andExpect(jsonPath("$.onboarded").value(false))
                 .andExpect(jsonPath("$.status").value("ACTIVE"));
+    }
+
+    @Test
+    void contentPermissionsFollowOnboardingAndConsent() throws Exception {
+        Long id = userRepository.save(User.newMember()).getId();
+        mvc.perform(get("/api/v1/topics").with(login(id))).andExpect(status().isOk());
+        assertContentWriteDenied(id);
+
+        completeOnboarding(id);
+        mvc.perform(post("/api/v1/posts").with(login(id)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"STORY\",\"body\":\"가입 완료\"}"))
+                .andExpect(status().isCreated());
+
+        jdbc.update("update users set agreed_at = null where id = ?", id);
+        mvc.perform(get("/api/v1/auth/me").with(login(id))).andExpect(jsonPath("$.onboarded").value(false));
+        assertContentWriteDenied(id);
+        completeOnboarding(id);
+        mvc.perform(get("/api/v1/auth/me").with(login(id))).andExpect(jsonPath("$.onboarded").value(true));
+    }
+
+    private void completeOnboarding(Long id) throws Exception {
+        mvc.perform(put("/api/v1/users/me/onboarding").with(login(id)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"nickname":"가입%d","topicIds":[],"toolIds":[],"agreed":true}
+                                """.formatted(id)))
+                .andExpect(status().isOk());
+    }
+
+    private void assertContentWriteDenied(Long id) throws Exception {
+        for (String path : List.of("/api/v1/posts", "/api/v1/posts/1/comments", "/api/v1/wiki")) {
+            mvc.perform(post(path).with(login(id)).with(csrf()))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        }
     }
 
     @Test
@@ -109,6 +149,9 @@ class AuthIntegrationTest extends IntegrationTest {
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/admin/anything").with(login(admin)))
                 .andExpect(status().isNotFound());
+        jdbc.update("update users set agreed_at = null where id = ?", admin);
+        mvc.perform(get("/api/v1/admin/anything").with(login(admin)))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -128,7 +171,7 @@ class AuthIntegrationTest extends IntegrationTest {
     }
 
     private Long newUser(UserStatus status, UserRole role) {
-        User user = User.newMember();
+        User user = onboardedMember();
         user.changeStatus(status);
         user.changeRole(role);
         return userRepository.save(user).getId();
