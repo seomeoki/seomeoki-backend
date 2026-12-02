@@ -83,8 +83,9 @@ public class PostService {
         checkQuestionTopic(req.type(), req.topicId());
         checkSecrets(title, body, req.recipe(), Boolean.TRUE.equals(req.confirm()));
         newMemberLimitService.checkPostAllowed(userId, body);
+        checkQuestionAttemptsOffset(req.type(), body, req.questionAttemptsOffset());
         Post post = new Post(userRepository.getReferenceById(userId), req.type(), title, body,
-                req.topicId(), usedRecipe(req.type(), req.usedRecipeId()));
+                req.questionAttemptsOffset(), req.topicId(), usedRecipe(req.type(), req.usedRecipeId()));
         post.replaceTags(tags(req.tags()));
         post.replaceTools(tools(req.type(), req.tools() == null ? List.of() : req.tools()));
         post.replaceImages(req.imageUrls() == null ? List.of() : req.imageUrls());
@@ -229,8 +230,9 @@ public class PostService {
             checkTitle(post.getType(), title);
             post.changeTitle(title);
         }
+        checkQuestionAttemptsOffset(post.getType(), req.getBody(), req.getQuestionAttemptsOffset());
         if (req.getBody() != null) {
-            post.changeBody(req.getBody());
+            post.changeBody(req.getBody(), req.getQuestionAttemptsOffset());
         }
         if (req.isTopicIdProvided()) {
             if (post.getType() == PostType.RECIPE && req.getTopicId() == null) {
@@ -441,6 +443,18 @@ public class PostService {
     private static void checkQuestionTopic(PostType type, Long topicId) {
         if (type == PostType.QUESTION && topicId == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "TOPIC_REQUIRED", "질문은 주제를 골라야 합니다");
+        }
+    }
+
+    private static void checkQuestionAttemptsOffset(PostType type, String body, Integer offset) {
+        if (offset == null) {
+            return;
+        }
+        String heading = "\n\n## 해 본 것\n\n";
+        if (type != PostType.QUESTION || body == null || offset <= 0 || !body.startsWith(heading, offset)
+                || body.substring(0, offset).isBlank() || body.substring(offset + heading.length()).isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "질문 본문의 해 본 것 위치를 확인해 주세요",
+                    List.of(new ErrorResponse.FieldError("questionAttemptsOffset", "본문의 해 본 것 구분 위치가 올바르지 않습니다")));
         }
     }
 

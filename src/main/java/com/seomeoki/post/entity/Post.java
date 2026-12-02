@@ -54,6 +54,8 @@ public class Post {
 
     private String body;
 
+    private Integer questionAttemptsOffset;
+
     private Long topicId;
 
     @Enumerated(EnumType.STRING)
@@ -106,11 +108,11 @@ public class Post {
     @UpdateTimestamp
     private Instant updatedAt;
 
-    public Post(User author, PostType type, String title, String body, Long topicId, Post usedRecipe) {
+    public Post(User author, PostType type, String title, String body, Integer questionAttemptsOffset, Long topicId, Post usedRecipe) {
         this.author = author;
         this.type = type;
         this.title = title;
-        this.body = body;
+        changeBody(body, questionAttemptsOffset);
         this.topicId = topicId;
         this.usedRecipe = usedRecipe;
         this.status = PostStatus.PUBLISHED;
@@ -128,8 +130,9 @@ public class Post {
         this.title = title;
     }
 
-    public void changeBody(String body) {
+    public void changeBody(String body, Integer questionAttemptsOffset) {
         this.body = body;
+        this.questionAttemptsOffset = questionAttemptsOffset;
     }
 
     public void changeTopic(Long topicId) {
