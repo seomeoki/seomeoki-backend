@@ -3,6 +3,7 @@ package com.seomeoki.post.repository;
 import com.seomeoki.post.entity.Post;
 import com.seomeoki.post.entity.PostStatus;
 import com.seomeoki.post.entity.PostType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Limit;
@@ -25,6 +26,9 @@ public interface PostRepository extends JpaRepository<Post, Long> {
             """)
     List<Post> findLatest(PostStatus status, Long cursor, PostType type, Long topicId, boolean unanswered,
             Limit limit);
+
+    @Query("select p from Post p join fetch p.author where p.id in :ids and p.status = :status")
+    List<Post> findAllWithAuthor(Collection<Long> ids, PostStatus status);
 
     @Query("select p.author.id from Post p where p.id = :id")
     Optional<Long> findAuthorId(Long id);
