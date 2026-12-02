@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -76,6 +77,20 @@ class RecipeIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void sourceRecipeIsSeparateFromResultUsageAndHidesDeletedTitle() throws Exception {
+        Long source = create(author, RECIPE);
+        Long derived = create(other, RECIPE.replace("\"summary\":", "\"sourceRecipeId\":" + source + ",\"summary\":"));
+        String path = "/api/v1/posts/" + derived;
+        mvc.perform(get(path)).andExpect(jsonPath("$.recipe.sourceRecipe.id").value(source))
+                .andExpect(jsonPath("$.recipe.sourceRecipe.deleted").value(false))
+                .andExpect(jsonPath("$.usedRecipe").doesNotExist());
+        mvc.perform(delete("/api/v1/posts/" + source).with(login(author)).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(path)).andExpect(jsonPath("$.recipe.sourceRecipe.deleted").value(true))
+                .andExpect(jsonPath("$.recipe.sourceRecipe.title").doesNotExist());
+    }
+
+    @Test
     void optionalPostFieldsAreKeptWhenOmittedAndClearedWhenNull() throws Exception {
         Long recipe = create(author, RECIPE);
         Long result = create(other, """
@@ -99,7 +114,9 @@ class RecipeIntegrationTest extends IntegrationTest {
 
     @Test
     void validatesRecipeForm() throws Exception {
-        mvc.perform(json(post("/api/v1/posts"), author, "{\"type\":\"RECIPE\",\"title\":\"t\",\"topicId\":1,\"tools\":[{\"toolId\":1}]}"))
+        mvc.perform(json(post("/api/v1/posts"), author, RECIPE.replace("Sonnet", " ")))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("MODEL_NAME_REQUIRED"));
+        mvc.perform(json(post("/api/v1/posts"), author, "{\"type\":\"RECIPE\",\"title\":\"t\",\"topicId\":1,\"tools\":[{\"toolId\":1,\"modelName\":\"검증 모델\"}]}"))
                 .andExpect(jsonPath("$.code").value("RECIPE_REQUIRED"));
         mvc.perform(json(post("/api/v1/posts"), author, RECIPE.replace("\"topicId\":3,", "")))
                 .andExpect(jsonPath("$.code").value("TOPIC_REQUIRED"));
