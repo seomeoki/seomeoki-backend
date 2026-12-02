@@ -1,5 +1,6 @@
 package com.seomeoki.post;
 
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -12,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.seomeoki.IntegrationTest;
 import com.seomeoki.auth.LoginUser;
+import com.seomeoki.common.ApiException;
 import com.seomeoki.post.service.PostService;
 import com.seomeoki.user.entity.User;
 import com.seomeoki.user.entity.UserStatus;
@@ -162,6 +164,21 @@ class PostIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void moderationOnlyRestoresHiddenPosts() throws Exception {
+        Long postId = create(author, """
+                {"type":"STORY","body":"게시 상태 확인"}
+                """);
+        assertThatExceptionOfType(ApiException.class).isThrownBy(() -> postService.republish(postId))
+                .extracting(ApiException::getCode).isEqualTo("POST_NOT_HIDDEN");
+        postService.hide(postId, "확인 중");
+        postService.republish(postId);
+        mvc.perform(get("/api/v1/posts/" + postId)).andExpect(status().isOk());
+
+        postService.delete(author, postId);
+        assertStaysDeleted(postId);
+    }
+
+    @Test
     void withdrawnAuthorIsAnonymousAndPostsCanBeDeletedAll() throws Exception {
         Long kept = create(author, "{\"type\":\"STORY\",\"title\":\"남김\",\"body\":\"b\"}");
         Long hidden = create(other, "{\"type\":\"STORY\",\"title\":\"숨김\",\"body\":\"b\"}");
@@ -178,8 +195,17 @@ class PostIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.author.withdrawn").value(true));
 
         org.assertj.core.api.Assertions.assertThat(postService.deleteAllByAuthor(other)).isEqualTo(2);
-        mvc.perform(get("/api/v1/posts/" + shown)).andExpect(status().isGone());
+        assertStaysDeleted(shown);
+        assertStaysDeleted(hidden);
         mvc.perform(get("/api/v1/posts/" + kept)).andExpect(status().isOk());
+    }
+
+    private void assertStaysDeleted(Long id) throws Exception {
+        assertThatExceptionOfType(ApiException.class).isThrownBy(() -> postService.hide(id))
+                .extracting(ApiException::getCode).isEqualTo("POST_DELETED");
+        assertThatExceptionOfType(ApiException.class).isThrownBy(() -> postService.republish(id))
+                .extracting(ApiException::getCode).isEqualTo("POST_DELETED");
+        mvc.perform(get("/api/v1/posts/" + id)).andExpect(status().isGone());
     }
 
     @Test
