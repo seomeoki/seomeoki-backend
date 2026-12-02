@@ -13,7 +13,6 @@ import com.seomeoki.IntegrationTest;
 import com.seomeoki.auth.LoginUser;
 import com.seomeoki.recipe.service.RecipeFreshnessJob;
 import com.seomeoki.recipe.service.RecipeFreshnessJob.StaleRecipe;
-import com.seomeoki.user.entity.User;
 import com.seomeoki.user.repository.UserRepository;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,8 +45,8 @@ class RecipeFreshnessIntegrationTest extends IntegrationTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        author = userRepository.save(User.newMember()).getId();
-        user = userRepository.save(User.newMember()).getId();
+        author = userRepository.save(onboardedMember()).getId();
+        user = userRepository.save(onboardedMember()).getId();
         recipe = id(mvc.perform(json(post("/api/v1/posts"), author, """
                 {"type":"RECIPE","title":"레시피","topicId":5,"tools":[{"toolId":1,"modelName":"검증 모델"}],
                  "recipe":{"summary":"s","difficulty":"BEGINNER","prompt":"p","resultText":"r"}}
@@ -76,7 +75,7 @@ class RecipeFreshnessIntegrationTest extends IntegrationTest {
         tried(user, false);
         tried(user, false);
         expectStale("NORMAL");
-        tried(userRepository.save(User.newMember()).getId(), false);
+        tried(userRepository.save(onboardedMember()).getId(), false);
         expectStale("MAY_NOT_WORK");
 
         // 오래된 레시피라도 더 나쁜 표시를 덮어쓰지 않는다

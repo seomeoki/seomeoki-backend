@@ -12,7 +12,6 @@ import com.jayway.jsonpath.JsonPath;
 import com.seomeoki.IntegrationTest;
 import com.seomeoki.auth.LoginUser;
 import com.seomeoki.post.service.PopularityJob;
-import com.seomeoki.user.entity.User;
 import com.seomeoki.user.repository.UserRepository;
 import java.util.List;
 import java.util.UUID;
@@ -121,7 +120,7 @@ class PopularFeedTopicIntegrationTest extends IntegrationTest {
     }
 
     private Long user() {
-        return userRepository.save(User.newMember()).getId();
+        return userRepository.save(onboardedMember()).getId();
     }
 
     private Long create(Long userId, String body) throws Exception {
