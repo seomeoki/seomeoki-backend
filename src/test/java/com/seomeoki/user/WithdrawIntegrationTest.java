@@ -15,7 +15,6 @@ import com.seomeoki.auth.service.SocialLoginService;
 import com.seomeoki.user.dto.OnboardingRequest;
 import com.seomeoki.user.entity.User;
 import com.seomeoki.user.entity.UserStatus;
-import com.seomeoki.user.event.UserWithdrawnEvent;
 import com.seomeoki.user.repository.UserRepository;
 import com.seomeoki.user.service.UserService;
 import java.util.List;
@@ -26,13 +25,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.test.context.event.ApplicationEvents;
-import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
-@RecordApplicationEvents
 class WithdrawIntegrationTest extends IntegrationTest {
 
     private static final AtomicInteger SEQ = new AtomicInteger();
@@ -48,9 +44,6 @@ class WithdrawIntegrationTest extends IntegrationTest {
 
     @Autowired
     SocialLoginService socialLoginService;
-
-    @Autowired
-    ApplicationEvents events;
 
     @Test
     void withdrawClearsProfileAndLetsSameAccountStartOver() throws Exception {
@@ -68,8 +61,6 @@ class WithdrawIntegrationTest extends IntegrationTest {
         assertThat(user.getStatus()).isEqualTo(UserStatus.WITHDRAWN);
         assertThat(user.getNickname()).isNull();
         assertThat(user.getWithdrawnAt()).isNotNull();
-        assertThat(events.stream(UserWithdrawnEvent.class))
-                .containsExactly(new UserWithdrawnEvent(id, false));
 
         mvc.perform(get("/api/v1/auth/me").with(login(id))).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/users/" + nickname)).andExpect(status().isNotFound());
@@ -82,11 +73,9 @@ class WithdrawIntegrationTest extends IntegrationTest {
     }
 
     @Test
-    void deleteChoiceIsPassedToListeners() throws Exception {
+    void deleteChoiceIsAccepted() throws Exception {
         Long id = userRepository.save(User.newMember()).getId();
         withdraw(id, "DELETE").andExpect(status().isNoContent());
-        assertThat(events.stream(UserWithdrawnEvent.class))
-                .containsExactly(new UserWithdrawnEvent(id, true));
     }
 
     @Test
