@@ -1,19 +1,23 @@
 package com.seomeoki.user.service;
 
+import com.seomeoki.auth.repository.SocialAccountRepository;
 import com.seomeoki.common.ApiException;
 import com.seomeoki.follow.service.FollowService;
 import com.seomeoki.taxonomy.service.TaxonomyService;
 import com.seomeoki.user.dto.OnboardingRequest;
 import com.seomeoki.user.dto.ProfileResponse;
 import com.seomeoki.user.dto.ProfileUpdateRequest;
+import com.seomeoki.user.dto.WithdrawRequest;
 import com.seomeoki.user.entity.User;
 import com.seomeoki.user.entity.UserRole;
 import com.seomeoki.user.entity.UserStatus;
+import com.seomeoki.user.event.UserWithdrawnEvent;
 import com.seomeoki.user.repository.UserRepository;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,11 +32,27 @@ public class UserService {
     private final UserRepository userRepository;
     private final TaxonomyService taxonomyService;
     private final FollowService followService;
+    private final SocialAccountRepository socialAccountRepository;
+    private final ApplicationEventPublisher events;
 
-    public UserService(UserRepository userRepository, TaxonomyService taxonomyService, FollowService followService) {
+    public UserService(UserRepository userRepository, TaxonomyService taxonomyService, FollowService followService,
+            SocialAccountRepository socialAccountRepository, ApplicationEventPublisher events) {
         this.userRepository = userRepository;
         this.taxonomyService = taxonomyService;
         this.followService = followService;
+        this.socialAccountRepository = socialAccountRepository;
+        this.events = events;
+    }
+
+    // 회원 행은 글과 위키 이력이 참조하므로 남기고 개인 정보만 지운다
+    // 소셜 계정 연결을 지우므로 같은 계정으로 다시 로그인하면 새 회원이 된다
+    public void withdraw(Long userId, WithdrawRequest request) {
+        User user = getNotWithdrawn(userId);
+        user.withdraw();
+        socialAccountRepository.deleteByUserId(userId);
+        followService.removeAllOf(userId);
+        events.publishEvent(new UserWithdrawnEvent(userId,
+                request.postHandling() == WithdrawRequest.PostHandling.DELETE));
     }
 
     public ProfileResponse onboard(Long userId, OnboardingRequest request) {

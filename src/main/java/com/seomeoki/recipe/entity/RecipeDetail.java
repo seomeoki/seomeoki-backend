@@ -108,6 +108,10 @@ public class RecipeDetail {
         }
     }
 
+    public void markMayNotWork() {
+        this.staleStatus = StaleStatus.MAY_NOT_WORK;
+    }
+
     // 작성자가 다시 확인했거나 다른 사람이 성공했을 때
     public void markVerified() {
         this.verifiedAt = Instant.now();

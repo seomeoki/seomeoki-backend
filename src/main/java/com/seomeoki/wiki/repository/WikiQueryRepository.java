@@ -46,6 +46,22 @@ public class WikiQueryRepository {
                 .list();
     }
 
+    // 주제에 속한 게시 중인 글을 근거 글로 둔 문서를 최근 수정순으로
+    public List<WikiSummaryResponse> findByTopic(Long topicId, int limit) {
+        return jdbc.sql("""
+                        select d.id, d.slug, d.title, d.kind, d.current_revision_no, d.updated_at from wiki_documents d
+                        where exists (select 1 from wiki_sources s join posts p on p.id = s.post_id
+                                      where s.document_id = d.id and p.topic_id = :topic and p.status = 'PUBLISHED')
+                        order by d.updated_at desc, d.id desc limit :limit
+                        """)
+                .param("topic", topicId)
+                .param("limit", limit)
+                .query((rs, i) -> new WikiSummaryResponse(rs.getLong("id"), rs.getString("slug"),
+                        rs.getString("title"), WikiKind.valueOf(rs.getString("kind")),
+                        rs.getInt("current_revision_no"), rs.getTimestamp("updated_at").toInstant()))
+                .list();
+    }
+
     // 최근 수정은 모든 문서의 판을 새것부터
     public List<RevisionResponse> findRecentRevisions(long cursor, int limit) {
         return jdbc.sql(REVISION_SELECT.formatted("null") + " where r.id < :cursor order by r.id desc limit :limit")
