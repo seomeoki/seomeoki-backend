@@ -77,6 +77,35 @@ class PostIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void keepQuestionSectionBoundaryWithItsBody() throws Exception {
+        String problem = "날짜 " + Character.toString(0x20000) + "\n\n## 해 본 것\n\n직접 쓴 제목\n\n" + "~".repeat(3) + "md\n예시";
+        String body = problem + "\n\n## 해 본 것\n\n날짜 형식을 바꿨습니다";
+        String question = """
+                {"type":"QUESTION","title":"서식 질문","body":"%s","questionAttemptsOffset":%d,
+                 "topicId":1,"tools":[{"toolId":1}]}""";
+        Long id = create(author, question.formatted(body.replace("\n", "\\n"), problem.length()));
+        String path = "/api/v1/posts/" + id;
+        mvc.perform(get(path))
+                .andExpect(jsonPath("$.body").value(body))
+                .andExpect(jsonPath("$.questionAttemptsOffset").value(problem.length()));
+        mvc.perform(json(patch(path), author, "{\"title\":\"새 제목\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.questionAttemptsOffset").value(problem.length()));
+        mvc.perform(json(patch(path), author, "{\"questionAttemptsOffset\":9}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(json(patch(path), author, "{\"body\":\"다른 본문\",\"questionAttemptsOffset\":2}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("questionAttemptsOffset"));
+        mvc.perform(json(post("/api/v1/posts"), author,
+                "{\"type\":\"STORY\",\"body\":\"글\\n\\n## 해 본 것\\n\\n방법\",\"questionAttemptsOffset\":1}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(path)).andExpect(jsonPath("$.body").value(body));
+        mvc.perform(json(patch(path), author, "{\"body\":\"이전 클라이언트에서 수정한 질문\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.questionAttemptsOffset").doesNotExist());
+        mvc.perform(get(path)).andExpect(jsonPath("$.body").value("이전 클라이언트에서 수정한 질문"));
+    }
+
+    @Test
     void validatesInput() throws Exception {
         mvc.perform(json(post("/api/v1/posts"), author,
                         "{\"type\":\"STORY\",\"title\":\" \",\"body\":\"b\",\"tags\":[\"a\",\"b\",\"c\",\"d\",\"e\",\"f\"]}"))
