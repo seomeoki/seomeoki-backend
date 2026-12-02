@@ -68,6 +68,30 @@ class AdminTaxonomyIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void membersCanRequestToolsAndAdminsCanPageThroughThem() throws Exception {
+        Long member = user(UserRole.MEMBER);
+        Long admin = user(UserRole.ADMIN);
+        String path = "/api/v1/tool-requests";
+        String list = "/api/v1/admin/tool-requests";
+        send(post(path), member, "{\"name\":\"  \"}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("name"));
+        send(post(path), member, "{\"name\":\"" + "가".repeat(51) + "\"}").andExpect(status().isBadRequest());
+        send(post(path), member, "{\"name\":\"첫 요청\"}").andExpect(status().isCreated());
+        String result = send(post(path), member, "{\"name\":\" 둘째 요청 \"}")
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.name").value("둘째 요청"))
+                .andExpect(jsonPath("$.createdAt").isString()).andReturn().getResponse().getContentAsString();
+        Integer latest = JsonPath.read(result, "$.id");
+        mvc.perform(get(list).with(login(member))).andExpect(status().isForbidden());
+        mvc.perform(get(list).with(login(admin)).param("size", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(latest))
+                .andExpect(jsonPath("$.nextCursor").value(latest.toString()));
+        mvc.perform(get(list).with(login(admin)).param("size", "1").param("cursor", latest.toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].name").value("첫 요청"));
+        mvc.perform(post(path).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"새 도구\"}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void adminCreatesInactiveTopicSafely() throws Exception {
         Long admin = user(UserRole.ADMIN);
         String body = send(post("/api/v1/admin/topics"), admin, "{\"slug\":\"test-topic\",\"name\":\"테스트\"}")
