@@ -3,3 +3,13 @@ spring:
     name: seomeoki-backend
   profiles:
     default: local
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/seomeoki}
+    username: ${DB_USERNAME:seomeoki}
+    password: ${DB_PASSWORD:seomeoki}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    locations: classpath:db/migration

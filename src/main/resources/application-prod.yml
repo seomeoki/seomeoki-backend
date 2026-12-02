@@ -1,3 +1,8 @@
 # 운영 값은 환경변수로 주입
 server:
   port: ${SERVER_PORT:8080}
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
