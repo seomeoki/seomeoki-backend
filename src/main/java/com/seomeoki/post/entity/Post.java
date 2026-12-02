@@ -26,10 +26,13 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.UpdateTimestamp;
 
 @Entity
 @Table(name = "posts")
+// 반응 수는 일괄 갱신하므로 바뀐 칼럼만 저장해 덮어쓰지 않게 한다
+@DynamicUpdate
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Post {
@@ -135,6 +138,10 @@ public class Post {
 
     public void changeStatus(PostStatus status) {
         this.status = status;
+    }
+
+    public void accept(Long commentId) {
+        this.acceptedCommentId = commentId;
     }
 
     public void pin(boolean pinned) {
