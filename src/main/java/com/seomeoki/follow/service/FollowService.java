@@ -33,6 +33,11 @@ public class FollowService {
         followRepository.deleteByPair(followerId, target(followerId, nickname));
     }
 
+    // 탈퇴한 회원의 팔로우와 팔로워 관계를 모두 지운다
+    public void removeAllOf(Long userId) {
+        followRepository.deleteAllOf(userId);
+    }
+
     @Transactional(readOnly = true)
     public FollowStats stats(Long userId, Long viewerId) {
         boolean following = viewerId != null && followRepository.existsByFollowerIdAndFolloweeId(viewerId, userId);
