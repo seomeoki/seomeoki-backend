@@ -104,29 +104,30 @@ class PostIntegrationTest extends IntegrationTest {
 
     @Test
     void listFiltersAndPagesByCursor() throws Exception {
-        Long topic = System.nanoTime();
+        // 이 테스트만 일상 주제를 쓴다
+        Long topic = 9L;
         Long q1 = create(author, "{\"type\":\"QUESTION\",\"title\":\"q1\",\"body\":\"b\",\"topicId\":" + topic + "}");
         Long s1 = create(author, "{\"type\":\"STORY\",\"title\":\"s1\",\"body\":\"b\",\"topicId\":" + topic + "}");
         Long q2 = create(author, "{\"type\":\"QUESTION\",\"title\":\"q2\",\"body\":\"b\",\"topicId\":" + topic + "}");
 
-        String first = mvc.perform(get("/api/v1/posts").param("topic", topic.toString()).param("size", "2"))
+        String first = mvc.perform(get("/api/v1/posts").param("topic", "daily-life").param("size", "2"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].id").value(q2))
                 .andExpect(jsonPath("$.items[1].id").value(s1))
                 .andExpect(jsonPath("$.nextCursor").value(s1.toString()))
                 .andReturn().getResponse().getContentAsString();
         String cursor = JsonPath.read(first, "$.nextCursor");
-        mvc.perform(get("/api/v1/posts").param("topic", topic.toString()).param("size", "2").param("cursor", cursor))
+        mvc.perform(get("/api/v1/posts").param("topic", "daily-life").param("size", "2").param("cursor", cursor))
                 .andExpect(jsonPath("$.items.length()").value(1))
                 .andExpect(jsonPath("$.items[0].id").value(q1))
                 .andExpect(jsonPath("$.nextCursor").doesNotExist());
 
-        mvc.perform(get("/api/v1/posts").param("topic", topic.toString()).param("type", "QUESTION")
+        mvc.perform(get("/api/v1/posts").param("topic", "daily-life").param("type", "QUESTION")
                         .param("unanswered", "true"))
                 .andExpect(jsonPath("$.items.length()").value(2));
 
         postService.hide(q2);
-        mvc.perform(get("/api/v1/posts").param("topic", topic.toString()))
+        mvc.perform(get("/api/v1/posts").param("topic", "daily-life"))
                 .andExpect(jsonPath("$.items.length()").value(2));
         mvc.perform(get("/api/v1/posts/" + q2)).andExpect(status().isNotFound());
     }

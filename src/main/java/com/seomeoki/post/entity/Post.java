@@ -71,6 +71,10 @@ public class Post {
 
     private int saveCount;
 
+    // 예약 작업만 바꾼다
+    @Column(insertable = false, updatable = false)
+    private int popularityScore;
+
     @BatchSize(size = 100)
     @ManyToMany
     @JoinTable(name = "post_tags", joinColumns = @JoinColumn(name = "post_id"),

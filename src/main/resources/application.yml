@@ -59,3 +59,10 @@ app:
     secret-key: ${STORAGE_SECRET_KEY:local}
     # 업로드한 파일을 읽는 주소의 앞부분
     public-url: ${STORAGE_PUBLIC_URL:http://localhost:8333/seomeoki}
+  # 인기 점수 가중치와 다시 계산하는 간격
+  popularity:
+    tried-success-weight: 5
+    comment-weight: 3
+    save-weight: 2
+    like-weight: 1
+    refresh-interval: 10m
