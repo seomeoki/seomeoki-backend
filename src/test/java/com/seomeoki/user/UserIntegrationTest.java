@@ -1,0 +1,174 @@
+package com.seomeoki.user;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.seomeoki.IntegrationTest;
+import com.seomeoki.auth.LoginUser;
+import com.seomeoki.user.entity.User;
+import com.seomeoki.user.repository.UserRepository;
+import com.seomeoki.user.service.UserService;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+
+class UserIntegrationTest extends IntegrationTest {
+
+    private static final AtomicInteger SEQ = new AtomicInteger();
+
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    UserRepository userRepository;
+
+    @Autowired
+    UserService userService;
+
+    @Test
+    void topicsAndToolsAreListedInOrder() throws Exception {
+        mvc.perform(get("/api/v1/topics"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].slug").value("study"))
+                .andExpect(jsonPath("$[0].name").value("공부"));
+        mvc.perform(get("/api/v1/tools"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].name").value("Claude"));
+    }
+
+    @Test
+    void onboardingSavesNicknameTopicsAndTools() throws Exception {
+        Long id = newUser();
+        String nickname = nickname();
+        onboard(id, nickname, "[1, 2]", "[1]")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nickname").value(nickname))
+                .andExpect(jsonPath("$.topics.length()").value(2))
+                .andExpect(jsonPath("$.tools[0].slug").value("claude"));
+
+        mvc.perform(get("/api/v1/auth/me").with(login(id)))
+                .andExpect(jsonPath("$.onboarded").value(true));
+        mvc.perform(get("/api/v1/users/" + nickname))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id))
+                .andExpect(jsonPath("$.topics[0].slug").value("study"));
+    }
+
+    @Test
+    void onboardingRejectsBadInput() throws Exception {
+        Long id = newUser();
+        onboard(id, "a", "[1]", "[]")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("nickname"));
+        onboard(id, "공백 있음", "[1]", "[]").andExpect(status().isBadRequest());
+        onboard(id, nickname(), "[]", "[]")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("topicIds"));
+        onboard(id, nickname(), "[999]", "[]")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("TOPIC_NOT_FOUND"));
+        onboard(id, "me", "[1]", "[]")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("NICKNAME_RESERVED"));
+    }
+
+    @Test
+    void duplicateNicknameIsConflict() throws Exception {
+        String nickname = nickname();
+        onboard(newUser(), nickname, "[1]", "[]").andExpect(status().isOk());
+        onboard(newUser(), nickname, "[1]", "[]")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("NICKNAME_TAKEN"));
+    }
+
+    @Test
+    void profileUpdateChangesOnlyGivenFields() throws Exception {
+        Long id = newUser();
+        String nickname = nickname();
+        onboard(id, nickname, "[1]", "[1]").andExpect(status().isOk());
+
+        mvc.perform(patch("/api/v1/users/me").with(login(id)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bio\":\"안녕하세요\",\"toolIds\":[2,3]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nickname").value(nickname))
+                .andExpect(jsonPath("$.bio").value("안녕하세요"))
+                .andExpect(jsonPath("$.topics.length()").value(1))
+                .andExpect(jsonPath("$.tools.length()").value(2));
+
+        mvc.perform(patch("/api/v1/users/me").with(login(id)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"profileImageUrl\":\"javascript:alert(1)\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void profileUpdateNeedsOnboarding() throws Exception {
+        Long id = newUser();
+        mvc.perform(patch("/api/v1/users/me").with(login(id)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"bio\":\"x\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ONBOARDING_REQUIRED"));
+    }
+
+    @Test
+    void unknownProfileIsNotFound() throws Exception {
+        mvc.perform(get("/api/v1/users/" + nickname()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
+    }
+
+    @Test
+    void serviceHelpersForOtherPackages() throws Exception {
+        Long id = newUser();
+        String nickname = nickname();
+        onboard(id, nickname, "[1]", "[]").andExpect(status().isOk());
+
+        assertThat(userService.findIdsByNicknames(List.of(nickname, "nobody_here"))).containsExactly(
+                java.util.Map.entry(nickname, id));
+        assertThat(userService.isAdmin(id)).isFalse();
+
+        userService.restrict(id, "test");
+        mvc.perform(post("/api/v1/anything").with(login(id)).with(csrf()))
+                .andExpect(status().isForbidden());
+        // 제한된 회원도 알림 읽음 처리는 보안을 통과한다
+        // 알림 기능 유무와 관계없이 보안 거절(401, 403)만 아니면 된다
+        mvc.perform(post("/api/v1/notifications/read").with(login(id)).with(csrf()))
+                .andExpect(result -> assertThat(result.getResponse().getStatus()).isNotIn(401, 403));
+        userService.unrestrict(id);
+        mvc.perform(post("/api/v1/anything").with(login(id)).with(csrf()))
+                .andExpect(status().isNotFound());
+    }
+
+    private ResultActions onboard(Long id, String nickname, String topicIds, String toolIds) throws Exception {
+        return mvc.perform(put("/api/v1/users/me/onboarding").with(login(id)).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"nickname\":\"" + nickname + "\",\"topicIds\":" + topicIds
+                        + ",\"toolIds\":" + toolIds + "}"));
+    }
+
+    private Long newUser() {
+        return userRepository.save(User.newMember()).getId();
+    }
+
+    private static String nickname() {
+        return "회원_" + System.nanoTime() % 100000 + SEQ.incrementAndGet();
+    }
+
+    private static RequestPostProcessor login(Long id) {
+        return authentication(new UsernamePasswordAuthenticationToken(new LoginUser(id), null, List.of()));
+    }
+}
