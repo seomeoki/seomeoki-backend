@@ -32,6 +32,8 @@ public class SecurityConfig {
                         // 본인만 보는 조회
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/me", "/api/v1/users/me/**",
                                 "/api/v1/notifications/**").authenticated()
+                        // 멘션 후보는 글을 쓸 수 있는 회원만
+                        .requestMatchers(HttpMethod.GET, "/api/v1/users").hasAuthority(CurrentUserFilter.WRITE)
                         .requestMatchers(HttpMethod.GET, "/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/posts/*/copy", "/api/v1/auth/logout").permitAll()
                         // 제한된 회원도 탈퇴와 알림 읽음 처리는 할 수 있다

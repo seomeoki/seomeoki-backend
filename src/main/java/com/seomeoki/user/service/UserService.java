@@ -13,7 +13,12 @@ import com.seomeoki.user.entity.UserRole;
 import com.seomeoki.user.entity.UserStatus;
 import com.seomeoki.user.event.UserWithdrawnEvent;
 import com.seomeoki.user.repository.UserRepository;
+import com.seomeoki.follow.dto.PersonResponse;
+import com.seomeoki.post.dto.AuthorResponse;
+import com.seomeoki.user.repository.RecommendationRepository;
 import java.util.Collection;
+import java.util.List;
+import org.springframework.data.domain.Limit;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -27,6 +32,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class UserService {
 
     // users 아래 고정 경로와 겹치는 이름
+    private static final int RECOMMEND_SIZE = 10;
+    private static final int MENTION_SIZE = 8;
+
     private static final Set<String> RESERVED_NICKNAMES = Set.of("me", "recommended", "admin");
 
     private final UserRepository userRepository;
@@ -34,9 +42,12 @@ public class UserService {
     private final FollowService followService;
     private final SocialAccountRepository socialAccountRepository;
     private final ApplicationEventPublisher events;
+    private final RecommendationRepository recommendationRepository;
 
     public UserService(UserRepository userRepository, TaxonomyService taxonomyService, FollowService followService,
-            SocialAccountRepository socialAccountRepository, ApplicationEventPublisher events) {
+            SocialAccountRepository socialAccountRepository, ApplicationEventPublisher events,
+            RecommendationRepository recommendationRepository) {
+        this.recommendationRepository = recommendationRepository;
         this.userRepository = userRepository;
         this.taxonomyService = taxonomyService;
         this.followService = followService;
@@ -101,6 +112,20 @@ public class UserService {
     public User getByNickname(String nickname) {
         return userRepository.findByNicknameAndStatusNot(nickname, UserStatus.WITHDRAWN)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "회원을 찾을 수 없습니다"));
+    }
+
+    @Transactional(readOnly = true)
+    public List<PersonResponse> recommended(Long viewerId) {
+        return followService.people(recommendationRepository.recommend(viewerId == null ? -1 : viewerId,
+                RECOMMEND_SIZE), viewerId);
+    }
+
+    // 멘션 후보. like 특수문자는 글자 그대로 찾는다
+    @Transactional(readOnly = true)
+    public List<AuthorResponse> mentionCandidates(String q) {
+        String prefix = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+        return userRepository.findMentionCandidates(prefix, Limit.of(MENTION_SIZE)).stream()
+                .map(AuthorResponse::from).toList();
     }
 
     // 멘션 알림용. 탈퇴 회원은 빠진다
