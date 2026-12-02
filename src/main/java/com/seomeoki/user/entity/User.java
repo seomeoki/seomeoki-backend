@@ -52,6 +52,8 @@ public class User {
 
     private String restrictedReason;
 
+    private Instant restrictedAt;
+
     private Instant withdrawnAt;
 
     @CreationTimestamp
@@ -129,6 +131,9 @@ public class User {
     }
 
     public void restrict(String reason) {
+        if (status != UserStatus.RESTRICTED) {
+            restrictedAt = Instant.now();
+        }
         status = UserStatus.RESTRICTED;
         restrictedReason = reason;
     }
@@ -136,6 +141,7 @@ public class User {
     public void unrestrict() {
         status = UserStatus.ACTIVE;
         restrictedReason = null;
+        restrictedAt = null;
     }
 
     public void changeStatus(UserStatus status) {

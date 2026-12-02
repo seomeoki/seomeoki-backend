@@ -1,7 +1,11 @@
 package com.seomeoki.admin.service;
 
 import com.seomeoki.admin.dto.AdminPostRequest;
+import com.seomeoki.admin.dto.HiddenPostResponse;
+import com.seomeoki.admin.dto.RestrictedUserResponse;
+import com.seomeoki.admin.repository.AdminQueryRepository;
 import com.seomeoki.common.ApiException;
+import com.seomeoki.common.CursorPage;
 import com.seomeoki.notification.NotificationTargetType;
 import com.seomeoki.notification.NotificationType;
 import com.seomeoki.notification.service.NotificationService;
@@ -17,11 +21,26 @@ public class AdminService {
     private final PostService postService;
     private final NotificationService notificationService;
     private final UserService userService;
+    private final AdminQueryRepository queryRepository;
 
-    public AdminService(PostService postService, NotificationService notificationService, UserService userService) {
+    public AdminService(PostService postService, NotificationService notificationService, UserService userService,
+            AdminQueryRepository queryRepository) {
         this.postService = postService;
         this.userService = userService;
         this.notificationService = notificationService;
+        this.queryRepository = queryRepository;
+    }
+
+    @Transactional(readOnly = true)
+    public CursorPage<HiddenPostResponse> hiddenPosts(Long cursor, int size) {
+        return CursorPage.of(queryRepository.hiddenPosts(cursor == null ? Long.MAX_VALUE : cursor, size + 1),
+                size, post -> String.valueOf(post.id()));
+    }
+
+    @Transactional(readOnly = true)
+    public CursorPage<RestrictedUserResponse> restrictedUsers(Long cursor, int size) {
+        return CursorPage.of(queryRepository.restrictedUsers(cursor == null ? Long.MAX_VALUE : cursor, size + 1),
+                size, user -> String.valueOf(user.id()));
     }
 
     // 상태를 바꾸면 작성자에게 운영 조치 알림을 보낸다. 고정만 바꾸면 알리지 않는다
