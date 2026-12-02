@@ -2,7 +2,9 @@ package com.seomeoki.post.service;
 
 import com.seomeoki.common.ApiException;
 import com.seomeoki.common.CursorPage;
+import com.seomeoki.common.ErrorResponse;
 import com.seomeoki.common.SecretScanner;
+import com.seomeoki.file.service.FileService;
 import com.seomeoki.post.dto.PostCreateRequest;
 import com.seomeoki.post.dto.PostDetailResponse;
 import com.seomeoki.post.dto.PostSummaryResponse;
@@ -13,11 +15,15 @@ import com.seomeoki.post.entity.PostType;
 import com.seomeoki.post.entity.Tag;
 import com.seomeoki.post.repository.PostRepository;
 import com.seomeoki.post.repository.TagRepository;
+import com.seomeoki.recipe.dto.RecipeRequest;
+import com.seomeoki.recipe.entity.RecipeDetail;
+import com.seomeoki.recipe.service.RecipeService;
 import com.seomeoki.user.repository.UserRepository;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -34,39 +40,69 @@ public class PostService {
     private final PostRepository postRepository;
     private final TagRepository tagRepository;
     private final UserRepository userRepository;
+    private final RecipeService recipeService;
+    private final FileService fileService;
 
     @Transactional
     public PostDetailResponse create(Long userId, PostCreateRequest req) {
-        // 레시피는 양식 항목이 필요해 레시피 기능에서 따로 받는다
-        if (req.type() == PostType.RECIPE) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "RECIPE_NOT_SUPPORTED", "레시피는 아직 작성할 수 없습니다");
+        boolean recipe = req.type() == PostType.RECIPE;
+        String body = req.body() == null ? "" : req.body();
+        if (!recipe && body.isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "입력값을 확인해 주세요",
+                    List.of(new ErrorResponse.FieldError("body", "공백일 수 없습니다")));
         }
-        checkSecrets(req.title(), req.body(), Boolean.TRUE.equals(req.confirm()));
-        Post post = new Post(userRepository.getReferenceById(userId), req.type(), req.title(), req.body(),
+        checkRecipeAllowed(req.type(), req.recipe());
+        checkImages(req.imageUrls());
+        checkSecrets(req.title(), body, req.recipe(), Boolean.TRUE.equals(req.confirm()));
+        Post post = new Post(userRepository.getReferenceById(userId), req.type(), req.title(), body,
                 req.topicId(), usedRecipe(req.type(), req.usedRecipeId()));
         post.replaceTags(tags(req.tags()));
         post.replaceImages(req.imageUrls() == null ? List.of() : req.imageUrls());
-        return PostDetailResponse.from(postRepository.save(post));
+        postRepository.save(post);
+        RecipeDetail detail = recipe ? recipeService.save(post, req.recipe()) : null;
+        return PostDetailResponse.from(post, detail);
     }
 
     @Transactional(readOnly = true)
     public PostDetailResponse get(Long id) {
-        return PostDetailResponse.from(published(id));
+        Post post = published(id);
+        return PostDetailResponse.from(post, recipeOf(post));
     }
 
     @Transactional(readOnly = true)
     public CursorPage<PostSummaryResponse> list(PostType type, Long topicId, boolean unanswered, Long cursor,
             int size) {
-        List<PostSummaryResponse> fetched = postRepository
-                .findLatest(PostStatus.PUBLISHED, cursor, type, topicId, unanswered, Limit.of(size + 1))
-                .stream().map(PostSummaryResponse::from).toList();
+        List<Post> posts = postRepository
+                .findLatest(PostStatus.PUBLISHED, cursor, type, topicId, unanswered, Limit.of(size + 1));
+        List<PostSummaryResponse> fetched = summarize(posts);
         return CursorPage.of(fetched, size, p -> String.valueOf(p.id()));
+    }
+
+    // 검색처럼 id 목록을 먼저 정한 곳에서 쓴다. 게시 상태만, 받은 순서대로 돌려준다
+    @Transactional(readOnly = true)
+    public List<PostSummaryResponse> summaries(List<Long> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return summarize(ids.stream()
+                .map(postRepository.findAllWithAuthor(ids, PostStatus.PUBLISHED).stream()
+                        .collect(Collectors.toMap(Post::getId, Function.identity()))::get)
+                .filter(Objects::nonNull)
+                .toList());
+    }
+
+    private List<PostSummaryResponse> summarize(List<Post> posts) {
+        Map<Long, RecipeDetail> recipes = recipeService.findAll(posts.stream()
+                .filter(p -> p.getType() == PostType.RECIPE).map(Post::getId).toList());
+        return posts.stream().map(p -> PostSummaryResponse.from(p, recipes.get(p.getId()))).toList();
     }
 
     @Transactional
     public PostDetailResponse update(Long userId, Long id, PostUpdateRequest req) {
         Post post = ownPost(userId, id);
-        checkSecrets(req.title(), req.body(), Boolean.TRUE.equals(req.confirm()));
+        checkRecipeAllowed(post.getType(), req.recipe());
+        checkImages(req.imageUrls());
+        checkSecrets(req.title(), req.body(), req.recipe(), Boolean.TRUE.equals(req.confirm()));
         if (req.title() != null) {
             post.changeTitle(req.title());
         }
@@ -85,8 +121,9 @@ public class PostService {
         if (req.imageUrls() != null) {
             post.replaceImages(req.imageUrls());
         }
+        RecipeDetail detail = req.recipe() != null ? recipeService.save(post, req.recipe()) : recipeOf(post);
         postRepository.flush();
-        return PostDetailResponse.from(post);
+        return PostDetailResponse.from(post, detail);
     }
 
     @Transactional
@@ -143,10 +180,38 @@ public class PostService {
         return post;
     }
 
-    private static void checkSecrets(String title, String body, boolean confirm) {
-        Map<String, String> fields = new HashMap<>();
+    private RecipeDetail recipeOf(Post post) {
+        return post.getType() == PostType.RECIPE ? recipeService.find(post.getId()).orElse(null) : null;
+    }
+
+    private static void checkRecipeAllowed(PostType type, RecipeRequest recipe) {
+        if (recipe != null && type != PostType.RECIPE) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "RECIPE_NOT_ALLOWED", "레시피 양식은 레시피 글에만 넣을 수 있습니다");
+        }
+    }
+
+    // 이미지는 업로드 주소로 우리 저장소에 올린 것만 받는다
+    private void checkImages(List<String> urls) {
+        if (urls != null && !urls.stream().allMatch(fileService::isStoredImage)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_IMAGE_URL", "업로드한 이미지만 넣을 수 있습니다");
+        }
+    }
+
+    private static void checkSecrets(String title, String body, RecipeRequest recipe, boolean confirm) {
+        Map<String, String> fields = new LinkedHashMap<>();
         fields.put("title", title);
         fields.put("body", body);
+        if (recipe != null) {
+            fields.put("recipe.summary", recipe.summary());
+            fields.put("recipe.prerequisites", recipe.prerequisites());
+            fields.put("recipe.prompt", recipe.prompt());
+            fields.put("recipe.resultText", recipe.resultText());
+            fields.put("recipe.troubleshooting", recipe.troubleshooting());
+            List<String> steps = recipe.steps() == null ? List.of() : recipe.steps();
+            for (int i = 0; i < steps.size(); i++) {
+                fields.put("recipe.steps[" + i + "]", steps.get(i));
+            }
+        }
         SecretScanner.check(fields, confirm);
     }
 
