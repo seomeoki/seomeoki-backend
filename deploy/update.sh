@@ -37,10 +37,9 @@ ensure_bucket() {
 
 here=$(pwd)
 previous=$(cat "$root/api-sha" 2>/dev/null || true)
-if [[ $sha == "$previous" ]] && healthy && bucket_ready; then
-  exit 0
+if [[ $sha != "$previous" ]] || ! docker image inspect "seomeoki-api:$sha" >/dev/null 2>&1; then
+  docker build -q -t "seomeoki-api:$sha" . >/dev/null
 fi
-docker build -q -t "seomeoki-api:$sha" . >/dev/null
 
 cat > "$root/s3.json" <<JSON
 {"identities": [

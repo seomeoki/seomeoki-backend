@@ -28,6 +28,7 @@ case "$*" in
   *" up -d "*)
     sha=${API_IMAGE#*:}
     echo "$sha" > "$SEOMEOKI_ROOT/running"
+    echo "${LOGIN_SUCCESS_URL:-}" > "$SEOMEOKI_ROOT/running-login-url"
     [[ ${TEST_FAILURE:-} != api_start || $sha != "$TEST_NEW_SHA" ]]
     ;;
   *s3.bucket.list*) [[ ${TEST_FAILURE:-} != bucket ]] && echo seomeoki ;;
@@ -81,8 +82,10 @@ api() {
 echo jar1 > "$fixture/apibundle/app.jar"
 api "$third"
 echo jar2 > "$fixture/apibundle/app.jar"
+echo 'LOGIN_SUCCESS_URL=/updated' >> "$fixture/.env"
 api "$third"
 test "$(cat "$fixture/api/releases/$third/app.jar")" = jar1
+test "$(cat "$fixture/running-login-url")" = /updated
 echo changed >> "$fixture/apibundle/compose.yaml"
 if api "$third"; then exit 1; fi
 test "$(cat "$fixture/api/releases/$third/app.jar")" = jar1
