@@ -84,20 +84,29 @@ class ReactionIntegrationTest extends IntegrationTest {
         Long a = newPost("a");
         Long b = newPost("b");
         Long c = newPost("c");
-        for (Long id : List.of(a, b, c)) {
+        Long hidden = newPost("숨긴 글");
+        Long deleted = newPost("삭제한 글");
+        for (Long id : List.of(a, b, c, hidden, deleted)) {
             mvc.perform(put("/api/v1/posts/" + id + "/save").with(login(reader)).with(csrf()))
                     .andExpect(status().isNoContent());
         }
         postService.hide(b);
+        postService.hide(hidden);
+        postService.delete(author, deleted);
 
-        String first = mvc.perform(get("/api/v1/users/me/saves").param("size", "2").with(login(reader)))
+        String first = mvc.perform(get("/api/v1/users/me/saves").param("size", "1").with(login(reader)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(1))
                 .andExpect(jsonPath("$.items[0].id").value(c))
                 .andReturn().getResponse().getContentAsString();
         String cursor = JsonPath.read(first, "$.nextCursor");
-        mvc.perform(get("/api/v1/users/me/saves").param("size", "2").param("cursor", cursor).with(login(reader)))
+        mvc.perform(get("/api/v1/users/me/saves").param("size", "1").param("cursor", cursor).with(login(reader)))
                 .andExpect(jsonPath("$.items[0].id").value(a))
+                .andExpect(jsonPath("$.nextCursor").doesNotExist());
+        mvc.perform(get("/api/v1/users/me/saves").param("size", "2").with(login(reader)))
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].id").value(c))
+                .andExpect(jsonPath("$.items[1].id").value(a))
                 .andExpect(jsonPath("$.nextCursor").doesNotExist());
         mvc.perform(get("/api/v1/users/me/saves").with(login(author)))
                 .andExpect(jsonPath("$.items.length()").value(0));
