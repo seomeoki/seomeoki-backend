@@ -94,18 +94,11 @@ public class RecipeDetail {
         this.hasRiskyCommand = RiskyCommandDetector.detect(prompt, steps);
     }
 
-    // 다른 사람의 성공은 확인 날짜도 갱신한다
-    // ponytail: 읽고 더해 저장하므로 같은 레시피에 동시에 남기면 수가 하나 빠질 수 있다. 잦아지면 일괄 update로 바꾼다
-    public void recordTried(boolean success, boolean byAuthor) {
-        if (success) {
-            triedSuccessCount++;
-            lastSuccessAt = Instant.now();
-            if (!byAuthor) {
-                markVerified();
-            }
-        } else {
-            triedFailCount++;
-        }
+    // 써봤어요가 바뀔 때마다 기록에서 다시 센 수로 맞춘다
+    public void replaceTriedSummary(int successCount, int failCount, Instant lastSuccessAt) {
+        this.triedSuccessCount = successCount;
+        this.triedFailCount = failCount;
+        this.lastSuccessAt = lastSuccessAt;
     }
 
     public void markMayNotWork() {

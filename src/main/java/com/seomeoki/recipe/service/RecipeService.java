@@ -8,6 +8,7 @@ import com.seomeoki.recipe.entity.CopyEvent;
 import com.seomeoki.recipe.entity.RecipeDetail;
 import com.seomeoki.recipe.repository.CopyEventRepository;
 import com.seomeoki.recipe.repository.RecipeDetailRepository;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -73,11 +74,23 @@ public class RecipeService {
         published(postId);
     }
 
-    // 써봤어요를 남길 때 요약 수치를 갱신한다
+    // 써봤어요를 남기거나 고칠 수 있는지 확인한다. 작성자 본인은 남기지 못한다
+    @Transactional(readOnly = true)
+    public void checkTriable(Long postId, Long userId) {
+        if (published(postId).getPost().isWrittenBy(userId)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "CANNOT_TRY_OWN", "자기 레시피에는 써봤어요를 남길 수 없습니다");
+        }
+    }
+
+    // 써봤어요 기록에서 다시 센 요약을 저장한다. 새 성공이면 다른 사람이 확인한 것이므로 확인 날짜도 갱신한다
     @Transactional
-    public void recordTried(Long postId, Long userId, boolean success) {
-        RecipeDetail recipe = published(postId);
-        recipe.recordTried(success, recipe.getPost().isWrittenBy(userId));
+    public void updateTriedSummary(Long postId, int successCount, int failCount, Instant lastSuccessAt,
+            boolean newSuccess) {
+        RecipeDetail recipe = recipeRepository.findById(postId).orElseThrow();
+        recipe.replaceTriedSummary(successCount, failCount, lastSuccessAt);
+        if (newSuccess) {
+            recipe.markVerified();
+        }
     }
 
     // 최근 써봤어요가 연달아 실패했을 때 써봤어요 기능이 부른다

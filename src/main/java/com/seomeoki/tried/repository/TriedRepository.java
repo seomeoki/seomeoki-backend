@@ -24,6 +24,14 @@ public interface TriedRepository extends JpaRepository<Tried, Long> {
             """)
     List<Object[]> findByUser(Long userId, Long cursor, Limit limit);
 
+    // 레시피 요약을 다시 셀 때 쓴다. 성공 수, 실패 수, 최근 성공 시각
+    @Query("""
+            select count(case when t.success = true then 1 end), count(case when t.success = false then 1 end),
+                   max(case when t.success = true then t.createdAt end)
+            from Tried t where t.recipePostId = :recipePostId
+            """)
+    List<Object[]> summarize(Long recipePostId);
+
     @Query("select t.success from Tried t where t.recipePostId = :recipePostId order by t.id desc")
     List<Boolean> findRecentResults(Long recipePostId, Limit limit);
 }
