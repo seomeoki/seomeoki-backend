@@ -10,6 +10,7 @@ import com.seomeoki.taxonomy.dto.TaxonomyItem;
 import com.seomeoki.taxonomy.service.TaxonomyService;
 import com.seomeoki.user.entity.User;
 import com.seomeoki.user.repository.UserRepository;
+import com.seomeoki.wiki.service.WikiService;
 import java.util.List;
 import java.util.Map;
 import java.util.LinkedHashMap;
@@ -31,6 +32,7 @@ public class TopicSpaceService {
     private final PostService postService;
     private final UserRepository userRepository;
     private final JdbcClient jdbc;
+    private final WikiService wikiService;
 
     @Transactional(readOnly = true)
     public TopicSpaceResponse get(String slug) {
@@ -40,7 +42,8 @@ public class TopicSpaceService {
                 new PostListQuery("all", "popular", PostType.RECIPE, slug, null, false, null, SIZE)).items();
         var questions = postService.list(null,
                 new PostListQuery("all", "latest", PostType.QUESTION, slug, null, true, null, SIZE)).items();
-        return new TopicSpaceResponse(topic, recipes, activePeople(topic.id()), questions, List.of());
+        return new TopicSpaceResponse(topic, recipes, activePeople(topic.id()), questions,
+                wikiService.recentByTopic(topic.id(), SIZE));
     }
 
     // 최근 30일 이 주제에 글을 많이 쓴 사람

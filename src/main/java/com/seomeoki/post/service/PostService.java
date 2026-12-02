@@ -53,6 +53,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class PostService {
 
+    private static final int PIN_LIMIT = 3;
     private static final Pattern LINK = Pattern.compile("https?://\\S+");
 
     private final PostRepository postRepository;
@@ -80,6 +81,7 @@ public class PostService {
         checkTopic(req.topicId());
         checkImages(req.imageUrls());
         checkResultExample(req.type(), body, req.imageUrls());
+        checkQuestionTopic(req.type(), req.topicId());
         checkSecrets(title, body, req.recipe(), Boolean.TRUE.equals(req.confirm()));
         newMemberLimitService.checkPostAllowed(userId, body);
         Post post = new Post(userRepository.getReferenceById(userId), req.type(), title, body,
@@ -248,6 +250,7 @@ public class PostService {
         }
         RecipeDetail detail = req.recipe() != null ? recipeService.save(post, req.recipe()) : recipeOf(post);
         checkResultExample(post.getType(), post.getBody(), post.getImageUrls());
+        checkQuestionTopic(post.getType(), post.getTopicId());
         if (req.body() != null) {
             newMemberLimitService.checkLinksAllowed(userId, req.body());
         }
@@ -287,8 +290,15 @@ public class PostService {
     }
 
     @Transactional
+    // 게시 중인 고정 글은 PIN_LIMIT개까지. 이미 고정된 글을 다시 고정하는 것은 센 수에 넣지 않는다
     public void pin(Long id, boolean pinned) {
-        find(id).pin(pinned);
+        Post post = find(id);
+        if (pinned && post.getPinnedAt() == null
+                && postRepository.countByStatusAndPinnedAtIsNotNull(PostStatus.PUBLISHED) >= PIN_LIMIT) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "PIN_LIMIT_EXCEEDED",
+                    "고정 글은 " + PIN_LIMIT + "개까지 둘 수 있습니다");
+        }
+        post.pin(pinned);
     }
 
     // 탈퇴하며 글 삭제를 고른 회원의 글을 모두 삭제 상태로 바꾼다
@@ -414,6 +424,13 @@ public class PostService {
         if (type == PostType.RESULT && !hasImage && (body == null || !LINK.matcher(body).find())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "RESULT_EXAMPLE_REQUIRED",
                     "결과물에는 이미지나 본문 속 링크 중 하나를 넣어 주세요");
+        }
+    }
+
+    // 질문도 레시피처럼 주제가 필수다. 레시피는 레시피 기능에서 확인한다
+    private static void checkQuestionTopic(PostType type, Long topicId) {
+        if (type == PostType.QUESTION && topicId == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "TOPIC_REQUIRED", "질문은 주제를 골라야 합니다");
         }
     }
 
