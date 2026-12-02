@@ -76,7 +76,14 @@ class PostIntegrationTest extends IntegrationTest {
                         "{\"type\":\"STORY\",\"title\":\" \",\"body\":\"b\",\"tags\":[\"a\",\"b\",\"c\",\"d\",\"e\",\"f\"]}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
-                .andExpect(jsonPath("$.fieldErrors.length()").value(2));
+                .andExpect(jsonPath("$.fieldErrors.length()").value(1));
+        // 이야기는 제목 없이 쓸 수 있고 질문은 제목이 있어야 한다
+        mvc.perform(json(post("/api/v1/posts"), author, "{\"type\":\"STORY\",\"title\":\" \",\"body\":\"b\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.title").doesNotExist());
+        mvc.perform(json(post("/api/v1/posts"), author,
+                        "{\"type\":\"QUESTION\",\"body\":\"b\",\"tools\":[{\"toolId\":1}]}"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("title"));
         mvc.perform(json(post("/api/v1/posts"), author, "{\"type\":\"STORY\",\"title\":\"t\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("body"));
@@ -106,9 +113,9 @@ class PostIntegrationTest extends IntegrationTest {
     void listFiltersAndPagesByCursor() throws Exception {
         // 이 테스트만 일상 주제를 쓴다
         Long topic = 9L;
-        Long q1 = create(author, "{\"type\":\"QUESTION\",\"title\":\"q1\",\"body\":\"b\",\"topicId\":" + topic + "}");
+        Long q1 = create(author, "{\"type\":\"QUESTION\",\"title\":\"q1\",\"body\":\"b\",\"tools\":[{\"toolId\":1}],\"topicId\":" + topic + "}");
         Long s1 = create(author, "{\"type\":\"STORY\",\"title\":\"s1\",\"body\":\"b\",\"topicId\":" + topic + "}");
-        Long q2 = create(author, "{\"type\":\"QUESTION\",\"title\":\"q2\",\"body\":\"b\",\"topicId\":" + topic + "}");
+        Long q2 = create(author, "{\"type\":\"QUESTION\",\"title\":\"q2\",\"body\":\"b\",\"tools\":[{\"toolId\":1}],\"topicId\":" + topic + "}");
 
         String first = mvc.perform(get("/api/v1/posts").param("topic", "daily-life").param("size", "2"))
                 .andExpect(status().isOk())

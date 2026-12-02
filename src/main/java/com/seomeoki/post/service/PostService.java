@@ -31,6 +31,7 @@ import com.seomeoki.recipe.service.RecipeService;
 import com.seomeoki.taxonomy.dto.TaxonomyItem;
 import com.seomeoki.taxonomy.service.TaxonomyService;
 import com.seomeoki.user.entity.UserRole;
+import com.seomeoki.user.entity.UserStatus;
 import com.seomeoki.user.repository.UserRepository;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -40,6 +41,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Limit;
@@ -50,6 +52,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class PostService {
+
+    private static final Pattern LINK = Pattern.compile("https?://\\S+");
 
     private final PostRepository postRepository;
     private final TagRepository tagRepository;
@@ -70,11 +74,15 @@ public class PostService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "입력값을 확인해 주세요",
                     List.of(new ErrorResponse.FieldError("body", "공백일 수 없습니다")));
         }
+        String title = blankToNull(req.title());
+        checkTitle(req.type(), title);
         checkRecipeAllowed(req.type(), req.recipe());
         checkTopic(req.topicId());
         checkImages(req.imageUrls());
-        checkSecrets(req.title(), body, req.recipe(), Boolean.TRUE.equals(req.confirm()));
-        Post post = new Post(userRepository.getReferenceById(userId), req.type(), req.title(), body,
+        checkResultExample(req.type(), body, req.imageUrls());
+        checkSecrets(title, body, req.recipe(), Boolean.TRUE.equals(req.confirm()));
+        newMemberLimitService.checkPostAllowed(userId, body);
+        Post post = new Post(userRepository.getReferenceById(userId), req.type(), title, body,
                 req.topicId(), usedRecipe(req.type(), req.usedRecipeId()));
         post.replaceTags(tags(req.tags()));
         post.replaceTools(tools(req.type(), req.tools() == null ? List.of() : req.tools()));
@@ -108,7 +116,7 @@ public class PostService {
     // UserService가 이 서비스를 쓰므로 순환을 피하려고 회원 저장소로 직접 확인한다
     private boolean isAdmin(Long userId) {
         return userId != null && userRepository.findById(userId)
-                .map(u -> u.getRole() == UserRole.ADMIN).orElse(false);
+                .map(u -> u.getRole() == UserRole.ADMIN && u.getStatus() == UserStatus.ACTIVE).orElse(false);
     }
 
     @Transactional(readOnly = true)
@@ -216,7 +224,9 @@ public class PostService {
         checkImages(req.imageUrls());
         checkSecrets(req.title(), req.body(), req.recipe(), Boolean.TRUE.equals(req.confirm()));
         if (req.title() != null) {
-            post.changeTitle(req.title());
+            String title = blankToNull(req.title());
+            checkTitle(post.getType(), title);
+            post.changeTitle(title);
         }
         if (req.body() != null) {
             post.changeBody(req.body());
@@ -237,6 +247,10 @@ public class PostService {
             post.replaceImages(req.imageUrls());
         }
         RecipeDetail detail = req.recipe() != null ? recipeService.save(post, req.recipe()) : recipeOf(post);
+        checkResultExample(post.getType(), post.getBody(), post.getImageUrls());
+        if (req.body() != null) {
+            newMemberLimitService.checkLinksAllowed(userId, req.body());
+        }
         postRepository.flush();
         if (req.body() != null) {
             notificationService.notifyMentions(req.body(), userId, NotificationTargetType.POST, id);
@@ -362,8 +376,8 @@ public class PostService {
         Map<Long, PostTool> unique = new LinkedHashMap<>();
         requested.forEach(t -> unique.putIfAbsent(t.toolId(), new PostTool(t.toolId(),
                 t.modelName() == null || t.modelName().isBlank() ? null : t.modelName().strip())));
-        if (type == PostType.RECIPE && unique.isEmpty()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "TOOL_REQUIRED", "레시피는 사용한 도구를 골라야 합니다");
+        if ((type == PostType.RECIPE || type == PostType.QUESTION) && unique.isEmpty()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "TOOL_REQUIRED", "레시피와 질문은 사용한 도구를 골라야 합니다");
         }
         if (!unique.isEmpty()) {
             taxonomyService.activeTools(unique.keySet());
@@ -380,6 +394,27 @@ public class PostService {
         return taxonomyService.tools().stream().filter(t -> t.slug().equals(slug)).findFirst()
                 .map(TaxonomyItem::id)
                 .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "TOOL_NOT_FOUND", "도구를 찾을 수 없습니다"));
+    }
+
+    private static String blankToNull(String s) {
+        return s == null || s.isBlank() ? null : s.strip();
+    }
+
+    // 레시피와 질문은 제목이 있어야 한다. 이야기, 팁, 결과물은 없어도 된다
+    private static void checkTitle(PostType type, String title) {
+        if (title == null && (type == PostType.RECIPE || type == PostType.QUESTION)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "입력값을 확인해 주세요",
+                    List.of(new ErrorResponse.FieldError("title", "공백일 수 없습니다")));
+        }
+    }
+
+    // 결과물은 이미지나 본문 속 링크 중 하나가 있어야 한다
+    private static void checkResultExample(PostType type, String body, List<String> imageUrls) {
+        boolean hasImage = imageUrls != null && !imageUrls.isEmpty();
+        if (type == PostType.RESULT && !hasImage && (body == null || !LINK.matcher(body).find())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "RESULT_EXAMPLE_REQUIRED",
+                    "결과물에는 이미지나 본문 속 링크 중 하나를 넣어 주세요");
+        }
     }
 
     private void checkTopic(Long topicId) {

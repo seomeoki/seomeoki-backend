@@ -46,7 +46,7 @@ class CommentIntegrationTest extends IntegrationTest {
         asker = userRepository.save(User.newMember()).getId();
         answerer = userRepository.save(User.newMember()).getId();
         question = id(mvc.perform(json(post("/api/v1/posts"), asker,
-                "{\"type\":\"QUESTION\",\"title\":\"질문\",\"body\":\"어떻게 하나요\"}")).andReturn()
+                "{\"type\":\"QUESTION\",\"title\":\"질문\",\"body\":\"어떻게 하나요\",\"tools\":[{\"toolId\":1}]}")).andReturn()
                 .getResponse().getContentAsString());
     }
 
