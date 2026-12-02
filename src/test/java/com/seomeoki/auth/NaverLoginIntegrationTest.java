@@ -90,21 +90,39 @@ class NaverLoginIntegrationTest extends IntegrationTest {
         assertThat(socialAccounts.count()).isEqualTo(accountCount);
     }
 
-    private Cookie login(String expectedRedirect) throws Exception {
+    @Test
+    void cancelledConsentReturnsWithoutCreatingAnAccountOrSessionLogin() throws Exception {
+        long before = socialAccounts.count();
+        var attempt = startLogin();
+        tokenRequest = null;
+        mvc.perform(get("/api/v1/auth/oauth2/code/naver").param("error", "access_denied")
+                        .param("state", attempt.state()).cookie(attempt.session()))
+                .andExpect(redirectedUrl("/?loginError=true"));
+        assertThat(tokenRequest).isNull();
+        assertThat(socialAccounts.count()).isEqualTo(before);
+        mvc.perform(get("/api/v1/auth/me").cookie(attempt.session())).andExpect(status().isUnauthorized());
+    }
+
+    private record LoginAttempt(String state, Cookie session) {}
+
+    private LoginAttempt startLogin() throws Exception {
         var initial = mvc.perform(get("/oauth2/authorization/naver"))
                 .andExpect(status().is3xxRedirection()).andReturn().getResponse();
         String location = initial.getRedirectedUrl();
         assertThat(location).startsWith("https://nid.naver.com/oauth2.0/authorize?")
                 .contains("redirect_uri=http://localhost/api/v1/auth/oauth2/code/naver");
         String state = UriComponentsBuilder.fromUriString(location).build().getQueryParams().getFirst("state");
-        state = URLDecoder.decode(state, UTF_8);
-        Cookie session = initial.getCookie("SESSION");
+        return new LoginAttempt(URLDecoder.decode(state, UTF_8), initial.getCookie("SESSION"));
+    }
+
+    private Cookie login(String expectedRedirect) throws Exception {
+        var attempt = startLogin();
         var callback = mvc.perform(get("/api/v1/auth/oauth2/code/naver").param("code", "test-code")
-                        .param("state", state).cookie(session))
+                        .param("state", attempt.state()).cookie(attempt.session()))
                 .andExpect(redirectedUrl(expectedRedirect)).andReturn().getResponse();
-        assertThat(tokenRequest.split("&")).contains("state=" + state, "client_secret=test-secret");
+        assertThat(tokenRequest.split("&")).contains("state=" + attempt.state(), "client_secret=test-secret");
         Cookie rotated = callback.getCookie("SESSION");
-        return rotated == null ? session : rotated;
+        return rotated == null ? attempt.session() : rotated;
     }
 
     private static void sendJson(HttpExchange exchange, String json) throws IOException {
