@@ -9,5 +9,9 @@ public interface ToolRepository extends JpaRepository<Tool, Long> {
 
     List<Tool> findByActiveTrueOrderBySortOrderAscIdAsc();
 
+    List<Tool> findAllByOrderBySortOrderAscIdAsc();
+
+    boolean existsBySlug(String slug);
+
     List<Tool> findByIdInAndActiveTrue(Collection<Long> ids);
 }

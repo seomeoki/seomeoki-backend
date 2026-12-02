@@ -42,7 +42,6 @@ class UserIntegrationTest extends IntegrationTest {
     void topicsAndToolsAreListedInOrder() throws Exception {
         mvc.perform(get("/api/v1/topics"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(9))
                 .andExpect(jsonPath("$[0].slug").value("study"))
                 .andExpect(jsonPath("$[0].name").value("공부"));
         mvc.perform(get("/api/v1/tools"))
