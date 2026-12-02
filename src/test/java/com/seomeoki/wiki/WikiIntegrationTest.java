@@ -271,6 +271,49 @@ class WikiIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void relatedPostsPreferTheNamedToolAndExcludeSourcesBeforeLimiting() throws Exception {
+        Long editor = newUser(UserRole.MEMBER);
+        String toolName = "도구" + unique();
+        String slug = slug(create(editor, toolName, "도구 설명"));
+        Long tool = jdbc.queryForObject("insert into tools (slug, name) values (?, ?) returning id",
+                Long.class, slug, toolName.toUpperCase());
+        relatedPost(editor, "QUESTION", "PUBLISHED", "질문", tool);
+        Long second = relatedPost(editor, "QUESTION", "PUBLISHED", "다음 질문", tool);
+        Long third = relatedPost(editor, "RECIPE", "PUBLISHED", "활용 방법", tool);
+        Long fourth = relatedPost(editor, "RECIPE", "PUBLISHED", "다른 활용 방법", tool);
+        Long source = relatedPost(editor, "RECIPE", "PUBLISHED", "근거 글", tool);
+        wikiService.addSource(false, slug, source);
+        relatedPost(editor, "STORY", "PUBLISHED", toolName, tool);
+        relatedPost(editor, "QUESTION", "HIDDEN", toolName, tool);
+        relatedPost(editor, "QUESTION", "PUBLISHED", toolName, null);
+
+        mvc.perform(get("/api/v1/wiki/" + slug + "/related-posts"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[0].id").value(fourth))
+                .andExpect(jsonPath("$[1].id").value(third))
+                .andExpect(jsonPath("$[2].id").value(second));
+    }
+
+    @Test
+    void relatedPostsMatchLiteralTitlesWithoutLoggingASearch() throws Exception {
+        Long editor = newUser(UserRole.MEMBER);
+        String title = "용어_" + unique();
+        String slug = slug(create(editor, title, "문서"));
+        Long match = relatedPost(editor, "QUESTION", "PUBLISHED", "질문 " + title.toUpperCase(), null);
+        relatedPost(editor, "QUESTION", "PUBLISHED", title.replace('_', 'X'), null);
+        relatedPost(editor, "QUESTION", "DELETED", title, null);
+
+        mvc.perform(get("/api/v1/wiki/" + slug + "/related-posts"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(match));
+        assertThat(jdbc.queryForObject("select count(*) from search_logs where query = ?", Long.class, title))
+                .isZero();
+        mvc.perform(get("/api/v1/search").param("q", title)).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("select count(*) from search_logs where query = ?", Long.class, title))
+                .isEqualTo(1);
+    }
+
+    @Test
     void missingDocumentIs404() throws Exception {
         mvc.perform(get("/api/v1/wiki/없는-문서-" + unique()))
                 .andExpect(status().isNotFound())
@@ -302,6 +345,15 @@ class WikiIntegrationTest extends IntegrationTest {
     private Long newPost(Long author, String type, String status) {
         return jdbc.queryForObject("insert into posts (author_id, type, title, body, status)"
                 + " values (?, ?, '글', '본문', ?) returning id", Long.class, author, type, status);
+    }
+
+    private Long relatedPost(Long author, String type, String status, String title, Long tool) {
+        Long id = jdbc.queryForObject("insert into posts (author_id, type, title, body, status)"
+                + " values (?, ?, ?, '본문', ?) returning id", Long.class, author, type, title, status);
+        if (tool != null) {
+            jdbc.update("insert into post_tools (post_id, tool_id) values (?, ?)", id, tool);
+        }
+        return id;
     }
 
     private Long newUser(UserRole role) {
