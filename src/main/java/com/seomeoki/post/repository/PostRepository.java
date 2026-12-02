@@ -21,6 +21,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
               and (:unanswered = false or (p.type = com.seomeoki.post.entity.PostType.QUESTION
                    and p.acceptedCommentId is null))
               and (:following = false or p.author.id in :authorIds)
+              and (:excludePinned = false or p.pinnedAt is null)
             """;
 
     // 최신순 목록. 비어 있는 조건은 건너뛴다
@@ -29,7 +30,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
             order by p.id desc
             """)
     List<Post> findLatest(PostStatus status, PostType type, Long topicId, Long toolId, boolean unanswered, boolean following,
-            Collection<Long> authorIds, Long cursor, Limit limit);
+            boolean excludePinned, Collection<Long> authorIds, Long cursor, Limit limit);
 
     // 인기순 목록. 점수와 id를 함께 커서로 쓴다
     @Query("select p from Post p join fetch p.author where " + FILTERS + """
@@ -38,7 +39,11 @@ public interface PostRepository extends JpaRepository<Post, Long> {
             order by p.popularityScore desc, p.id desc
             """)
     List<Post> findPopular(PostStatus status, PostType type, Long topicId, Long toolId, boolean unanswered, boolean following,
-            Collection<Long> authorIds, Integer cursorScore, Long cursorId, Limit limit);
+            boolean excludePinned, Collection<Long> authorIds, Integer cursorScore, Long cursorId, Limit limit);
+
+    // 필터 없는 전체 피드 첫 쪽 맨 위에 올리는 고정 글. 최근에 고정한 글부터
+    @Query("select p from Post p join fetch p.author where p.status = :status and p.pinnedAt is not null order by p.pinnedAt desc")
+    List<Post> findPinned(PostStatus status);
 
     // 프로필 작성 글. 게시 상태만 최신순
     @Query("""

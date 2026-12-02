@@ -59,6 +59,8 @@ public class Post {
 
     private Instant pinnedAt;
 
+    private String hiddenReason;
+
     private Long acceptedCommentId;
 
     @ManyToOne(fetch = FetchType.LAZY)
@@ -153,6 +155,17 @@ public class Post {
 
     public void changeStatus(PostStatus status) {
         this.status = status;
+    }
+
+    // 운영자가 숨길 때 사유를 남긴다. 다시 게시하면 사유를 지운다
+    public void hide(String reason) {
+        this.status = PostStatus.HIDDEN;
+        this.hiddenReason = reason;
+    }
+
+    public void republish() {
+        this.status = PostStatus.PUBLISHED;
+        this.hiddenReason = null;
     }
 
     public void accept(Long commentId) {
