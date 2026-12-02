@@ -4,6 +4,7 @@ import com.seomeoki.common.ApiException;
 import com.seomeoki.common.CursorPage;
 import com.seomeoki.common.SecretScanner;
 import com.seomeoki.file.service.FileService;
+import com.seomeoki.recipe.config.RecipeFreshnessProperties;
 import com.seomeoki.recipe.service.RecipeService;
 import com.seomeoki.taxonomy.service.TaxonomyService;
 import com.seomeoki.tried.dto.TriedRequest;
@@ -29,6 +30,7 @@ public class TriedService {
     private final FileService fileService;
     private final UserRepository userRepository;
     private final TaxonomyService taxonomyService;
+    private final RecipeFreshnessProperties freshness;
 
     @Transactional(readOnly = true)
     public CursorPage<TriedResponse> list(Long postId, Long cursor, int size) {
@@ -52,6 +54,13 @@ public class TriedService {
         recipeService.recordTried(postId, userId, req.success());
         Tried tried = triedRepository.save(new Tried(postId, userRepository.getReferenceById(userId), req.success(),
                 req.toolId(), req.note(), req.imageUrl()));
+        if (!req.success()) {
+            int streak = freshness.failStreak();
+            List<Boolean> recent = triedRepository.findRecentResults(postId, Limit.of(streak));
+            if (recent.size() == streak && recent.stream().noneMatch(Boolean::booleanValue)) {
+                recipeService.markMayNotWork(postId);
+            }
+        }
         return TriedResponse.from(tried);
     }
 }
