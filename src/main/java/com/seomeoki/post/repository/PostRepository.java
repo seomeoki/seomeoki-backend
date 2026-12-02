@@ -3,11 +3,13 @@ package com.seomeoki.post.repository;
 import com.seomeoki.post.entity.Post;
 import com.seomeoki.post.entity.PostStatus;
 import com.seomeoki.post.entity.PostType;
+import jakarta.persistence.LockModeType;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
@@ -58,6 +60,10 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     List<Post> findAllWithAuthor(Collection<Long> ids, PostStatus status);
 
     long countByStatusAndPinnedAtIsNotNull(PostStatus status);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Post p where p.id = :id")
+    Optional<Post> findForModeration(Long id);
 
     @Query("select p.author.id from Post p where p.id = :id")
     Optional<Long> findAuthorId(Long id);
