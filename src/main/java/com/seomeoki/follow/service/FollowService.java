@@ -5,7 +5,16 @@ import com.seomeoki.follow.repository.FollowRepository;
 import com.seomeoki.user.entity.User;
 import com.seomeoki.user.entity.UserStatus;
 import com.seomeoki.user.repository.UserRepository;
+import com.seomeoki.common.CursorPage;
+import com.seomeoki.follow.dto.PersonResponse;
+import com.seomeoki.follow.entity.Follow;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.data.domain.Limit;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,6 +52,41 @@ public class FollowService {
         boolean following = viewerId != null && followRepository.existsByFollowerIdAndFolloweeId(viewerId, userId);
         return new FollowStats(followRepository.countByFolloweeId(userId), followRepository.countByFollowerId(userId),
                 following);
+    }
+
+    @Transactional(readOnly = true)
+    public CursorPage<PersonResponse> followers(Long userId, Long viewerId, Long cursor, int size) {
+        return page(followRepository.findFollowers(userId, cursor, Limit.of(size + 1)), Follow::getFollowerId,
+                viewerId, size);
+    }
+
+    @Transactional(readOnly = true)
+    public CursorPage<PersonResponse> following(Long userId, Long viewerId, Long cursor, int size) {
+        return page(followRepository.findFollowing(userId, cursor, Limit.of(size + 1)), Follow::getFolloweeId,
+                viewerId, size);
+    }
+
+    // 회원 id 목록을 사람 카드로 바꾼다. 받은 순서를 지키고 탈퇴 회원은 뺀다
+    @Transactional(readOnly = true)
+    public List<PersonResponse> people(List<Long> userIds, Long viewerId) {
+        if (userIds.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, User> users = userRepository.findAllById(userIds).stream()
+                .collect(Collectors.toMap(User::getId, Function.identity()));
+        Set<Long> followed = viewerId == null ? Set.of()
+                : new HashSet<>(followRepository.findFolloweeIdsAmong(viewerId, userIds));
+        return userIds.stream().map(users::get)
+                .filter(u -> u != null && !u.isWithdrawn())
+                .map(u -> PersonResponse.from(u, followed.contains(u.getId())))
+                .toList();
+    }
+
+    private CursorPage<PersonResponse> page(List<Follow> rows, Function<Follow, Long> person, Long viewerId,
+            int size) {
+        CursorPage<Follow> follows = CursorPage.of(rows, size, f -> String.valueOf(f.getId()));
+        return new CursorPage<>(people(follows.items().stream().map(person).toList(), viewerId),
+                follows.nextCursor());
     }
 
     // 팔로잉 피드용. 회원이 팔로우하는 사람 id 목록

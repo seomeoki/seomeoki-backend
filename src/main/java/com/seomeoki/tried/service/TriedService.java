@@ -9,6 +9,7 @@ import com.seomeoki.recipe.service.RecipeService;
 import com.seomeoki.taxonomy.service.TaxonomyService;
 import com.seomeoki.tried.dto.TriedRequest;
 import com.seomeoki.tried.dto.TriedResponse;
+import com.seomeoki.tried.dto.UserTriedResponse;
 import com.seomeoki.tried.entity.Tried;
 import com.seomeoki.tried.repository.TriedRepository;
 import com.seomeoki.user.repository.UserRepository;
@@ -37,6 +38,13 @@ public class TriedService {
         recipeService.checkPublished(postId);
         List<TriedResponse> fetched = triedRepository.findPage(postId, cursor, Limit.of(size + 1)).stream()
                 .map(TriedResponse::from).toList();
+        return CursorPage.of(fetched, size, t -> String.valueOf(t.id()));
+    }
+
+    @Transactional(readOnly = true)
+    public CursorPage<UserTriedResponse> listByUser(Long userId, Long cursor, int size) {
+        List<UserTriedResponse> fetched = triedRepository.findByUser(userId, cursor, Limit.of(size + 1)).stream()
+                .map(row -> UserTriedResponse.from((Tried) row[0], (String) row[1])).toList();
         return CursorPage.of(fetched, size, t -> String.valueOf(t.id()));
     }
 

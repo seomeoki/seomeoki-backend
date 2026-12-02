@@ -40,6 +40,15 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     List<Post> findPopular(PostStatus status, PostType type, Long topicId, Long toolId, boolean unanswered, boolean following,
             Collection<Long> authorIds, Integer cursorScore, Long cursorId, Limit limit);
 
+    // 프로필 작성 글. 게시 상태만 최신순
+    @Query("""
+            select p from Post p join fetch p.author
+            where p.author.id = :authorId and p.status = :status and (:type is null or p.type = :type)
+              and (:cursor is null or p.id < :cursor)
+            order by p.id desc
+            """)
+    List<Post> findByAuthor(Long authorId, PostStatus status, PostType type, Long cursor, Limit limit);
+
     @Query("select p from Post p join fetch p.author where p.id in :ids and p.status = :status")
     List<Post> findAllWithAuthor(Collection<Long> ids, PostStatus status);
 

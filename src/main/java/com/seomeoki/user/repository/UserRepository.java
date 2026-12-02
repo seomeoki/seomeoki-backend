@@ -5,13 +5,24 @@ import com.seomeoki.user.entity.UserStatus;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
 public interface UserRepository extends JpaRepository<User, Long> {
 
     Optional<User> findByNicknameAndStatusNot(String nickname, UserStatus status);
 
     boolean existsByNicknameAndIdNot(String nickname, Long id);
+
+    // 멘션 후보. 닉네임 앞부분이 같은 정상 회원을 짧은 이름부터
+    @Query("""
+            select u from User u
+            where u.status = com.seomeoki.user.entity.UserStatus.ACTIVE
+              and lower(u.nickname) like lower(:prefix) escape '\\'
+            order by length(u.nickname), u.nickname
+            """)
+    List<User> findMentionCandidates(String prefix, Limit limit);
 
     List<User> findByNicknameInAndStatusNot(Collection<String> nicknames, UserStatus status);
 }

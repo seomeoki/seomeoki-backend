@@ -137,6 +137,14 @@ public class PostService {
                 .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "TOPIC_NOT_FOUND", "주제를 찾을 수 없습니다"));
     }
 
+    // 프로필 작성 글 탭
+    @Transactional(readOnly = true)
+    public CursorPage<PostSummaryResponse> listByAuthor(Long authorId, PostType type, Long cursor, int size) {
+        List<Post> posts = postRepository.findByAuthor(authorId, PostStatus.PUBLISHED, type, cursor,
+                Limit.of(size + 1));
+        return CursorPage.of(summarize(posts), size, p -> String.valueOf(p.id()));
+    }
+
     // 검색처럼 id 목록을 먼저 정한 곳에서 쓴다. 게시 상태만, 받은 순서대로 돌려준다
     @Transactional(readOnly = true)
     public List<PostSummaryResponse> summaries(List<Long> ids) {
