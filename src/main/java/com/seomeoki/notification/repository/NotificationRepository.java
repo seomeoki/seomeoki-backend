@@ -25,11 +25,19 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
             @Param("actorId") Long actorId, @Param("targetType") String targetType,
             @Param("targetId") Long targetId, @Param("message") String message);
 
+    // 누르면 갈 곳: 대상이 글이면 그 글, 위키면 그 문서, 댓글이면 그 댓글이 달린 글이나 문서
     @Query("""
             select new com.seomeoki.notification.dto.NotificationResponse(
                 n.id, n.type, n.actorId, u.nickname, u.profileImageUrl, u.status,
-                n.targetType, n.targetId, n.message, n.readAt, n.createdAt)
-            from Notification n left join User u on u.id = n.actorId
+                n.targetType, n.targetId, n.message, n.readAt, n.createdAt,
+                case when n.targetType = com.seomeoki.notification.NotificationTargetType.POST then n.targetId
+                     when c.targetType = com.seomeoki.comment.entity.CommentTargetType.POST then c.targetId end,
+                d.slug)
+            from Notification n
+            left join User u on u.id = n.actorId
+            left join Comment c on n.targetType = com.seomeoki.notification.NotificationTargetType.COMMENT and c.id = n.targetId
+            left join WikiDocument d on (n.targetType = com.seomeoki.notification.NotificationTargetType.WIKI and d.id = n.targetId)
+                or (c.targetType = com.seomeoki.comment.entity.CommentTargetType.WIKI and d.id = c.targetId)
             where n.recipientId = :recipientId and n.id < :cursor
             order by n.id desc
             """)
