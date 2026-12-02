@@ -49,8 +49,8 @@ services:
       STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:?}
       STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:?}
       STORAGE_PUBLIC_URL: ${PUBLIC_ORIGIN}/seomeoki
-      # 공유 미리보기 메타 태그와 사이트맵에 쓰는 주소와 프론트 index.html
-      APP_SITE_BASE_URL: ${PUBLIC_ORIGIN}
+      # 공유 미리보기 메타 태그와 사이트맵의 대표 주소는 Vercel 프론트, index.html은 홈 서버 빌드
+      APP_SITE_BASE_URL: ${SITE_ORIGIN:?}
       APP_FRONTEND_INDEX_FILE: /srv/web/current/index.html
     volumes:
       - ${SEOMEOKI_ROOT}/web:/srv/web:ro
