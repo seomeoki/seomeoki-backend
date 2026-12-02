@@ -13,6 +13,7 @@ import com.seomeoki.tried.dto.UserTriedResponse;
 import com.seomeoki.tried.entity.Tried;
 import com.seomeoki.tried.repository.TriedRepository;
 import com.seomeoki.user.repository.UserRepository;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,6 +51,49 @@ public class TriedService {
 
     @Transactional
     public TriedResponse create(Long userId, Long postId, TriedRequest req) {
+        recipeService.checkTriable(postId, userId);
+        validate(req);
+        Tried tried = triedRepository.save(new Tried(postId, userRepository.getReferenceById(userId), req.success(),
+                req.toolId(), req.note(), req.imageUrl()));
+        refreshSummary(postId, req.success());
+        return TriedResponse.from(tried);
+    }
+
+    // 남긴 사람만 고친다. 보낸 값으로 기록 전체를 바꾼다
+    @Transactional
+    public TriedResponse update(Long userId, Long id, TriedRequest req) {
+        Tried tried = own(userId, id);
+        validate(req);
+        boolean newSuccess = req.success() && !tried.isSuccess();
+        tried.update(req.success(), req.toolId(), req.note(), req.imageUrl());
+        triedRepository.flush();
+        refreshSummary(tried.getRecipePostId(), newSuccess);
+        return TriedResponse.from(tried);
+    }
+
+    @Transactional
+    public void delete(Long userId, Long id) {
+        Tried tried = own(userId, id);
+        triedRepository.delete(tried);
+        triedRepository.flush();
+        refreshSummary(tried.getRecipePostId(), false);
+    }
+
+    private Tried own(Long userId, Long id) {
+        Tried tried = triedRepository.findById(id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "TRIED_NOT_FOUND", "써봤어요를 찾을 수 없습니다"));
+        try {
+            recipeService.checkPublished(tried.getRecipePostId());
+        } catch (ApiException e) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "TRIED_NOT_FOUND", "써봤어요를 찾을 수 없습니다");
+        }
+        if (!tried.isWrittenBy(userId)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "NOT_TRIED_AUTHOR", "남긴 사람만 할 수 있습니다");
+        }
+        return tried;
+    }
+
+    private void validate(TriedRequest req) {
         if (req.imageUrl() != null && !fileService.isStoredImage(req.imageUrl())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_IMAGE_URL", "업로드한 이미지만 넣을 수 있습니다");
         }
@@ -59,16 +103,17 @@ public class TriedService {
         if (req.toolId() != null) {
             taxonomyService.activeTools(List.of(req.toolId()));
         }
-        recipeService.recordTried(postId, userId, req.success());
-        Tried tried = triedRepository.save(new Tried(postId, userRepository.getReferenceById(userId), req.success(),
-                req.toolId(), req.note(), req.imageUrl()));
-        if (!req.success()) {
-            int streak = freshness.failStreak();
-            List<Boolean> recent = triedRepository.findRecentResults(postId, Limit.of(streak));
-            if (recent.size() == streak && recent.stream().noneMatch(Boolean::booleanValue)) {
-                recipeService.markMayNotWork(postId);
-            }
+    }
+
+    // 기록에서 요약을 다시 세고, 최근 기록이 연달아 실패면 지금은 안 될 수 있음으로 바꾼다
+    private void refreshSummary(Long postId, boolean newSuccess) {
+        Object[] row = triedRepository.summarize(postId).getFirst();
+        recipeService.updateTriedSummary(postId, ((Number) row[0]).intValue(), ((Number) row[1]).intValue(),
+                (Instant) row[2], newSuccess);
+        int streak = freshness.failStreak();
+        List<Boolean> recent = triedRepository.findRecentResults(postId, Limit.of(streak));
+        if (!newSuccess && recent.size() == streak && recent.stream().noneMatch(Boolean::booleanValue)) {
+            recipeService.markMayNotWork(postId);
         }
-        return TriedResponse.from(tried);
     }
 }

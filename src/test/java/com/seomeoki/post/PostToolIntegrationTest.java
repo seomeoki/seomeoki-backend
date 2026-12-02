@@ -75,9 +75,10 @@ class PostToolIntegrationTest extends IntegrationTest {
         mvc.perform(json(patch("/api/v1/posts/" + id), author, "{\"tools\":[]}"))
                 .andExpect(jsonPath("$.code").value("TOOL_REQUIRED"));
 
-        mvc.perform(json(post("/api/v1/posts/" + id + "/tried"), author, "{\"success\":true,\"toolId\":999}"))
+        Long tester = userRepository.save(User.newMember()).getId();
+        mvc.perform(json(post("/api/v1/posts/" + id + "/tried"), tester, "{\"success\":true,\"toolId\":999}"))
                 .andExpect(jsonPath("$.code").value("TOOL_NOT_FOUND"));
-        mvc.perform(json(post("/api/v1/posts/" + id + "/tried"), author, "{\"success\":true,\"toolId\":3}"))
+        mvc.perform(json(post("/api/v1/posts/" + id + "/tried"), tester, "{\"success\":true,\"toolId\":3}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.toolId").value(3));
     }

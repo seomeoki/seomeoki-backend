@@ -44,6 +44,17 @@ public class Tried {
     @Column(updatable = false)
     private Instant createdAt;
 
+    public boolean isWrittenBy(Long userId) {
+        return user.getId().equals(userId);
+    }
+
+    public void update(boolean success, Long toolId, String note, String imageUrl) {
+        this.success = success;
+        this.toolId = toolId;
+        this.note = note;
+        this.imageUrl = imageUrl;
+    }
+
     public Tried(Long recipePostId, User user, boolean success, Long toolId, String note, String imageUrl) {
         this.recipePostId = recipePostId;
         this.user = user;
