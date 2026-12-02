@@ -3,9 +3,9 @@ package com.seomeoki.admin.controller;
 import com.seomeoki.admin.dto.AdminPostRequest;
 import com.seomeoki.admin.dto.AdminUserRequest;
 import com.seomeoki.admin.dto.AdminWikiRequest;
+import com.seomeoki.admin.service.AdminService;
 import com.seomeoki.auth.LoginUser;
 import com.seomeoki.common.CursorPage;
-import com.seomeoki.post.service.PostService;
 import com.seomeoki.report.ReportStatus;
 import com.seomeoki.report.dto.ReportHandleRequest;
 import com.seomeoki.report.dto.ReportResponse;
@@ -20,7 +20,6 @@ import jakarta.validation.constraints.Min;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -37,18 +36,18 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminController {
 
     private final ReportService reportService;
-    private final PostService postService;
     private final UserService userService;
     private final WikiService wikiService;
     private final SearchService searchService;
+    private final AdminService adminService;
 
-    public AdminController(ReportService reportService, PostService postService, UserService userService,
-            WikiService wikiService, SearchService searchService) {
+    public AdminController(ReportService reportService, UserService userService,
+            WikiService wikiService, SearchService searchService, AdminService adminService) {
         this.reportService = reportService;
-        this.postService = postService;
         this.userService = userService;
         this.wikiService = wikiService;
         this.searchService = searchService;
+        this.adminService = adminService;
     }
 
     @GetMapping("/reports")
@@ -67,16 +66,8 @@ public class AdminController {
 
     @PatchMapping("/posts/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @Transactional
     public void post(@PathVariable Long id, @Valid @RequestBody AdminPostRequest req) {
-        if (req.status() == AdminPostRequest.AdminPostStatus.HIDDEN) {
-            postService.hide(id);
-        } else if (req.status() == AdminPostRequest.AdminPostStatus.DELETED) {
-            postService.delete(id);
-        }
-        if (req.pinned() != null) {
-            postService.pin(id, req.pinned());
-        }
+        adminService.updatePost(id, req);
     }
 
     @PatchMapping("/users/{id}")
