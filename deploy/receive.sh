@@ -34,15 +34,16 @@ main() (
   fi
   if [[ ! -d $dir ]]; then
     mv -T "$staging" "$dir"
-  elif ! diff -qr "$dir" "$staging" >/dev/null; then
-    if [[ $kind == web ]]; then
+  else
+    local exclude=()
+    if [[ $kind == api ]]; then
+      # 같은 소스를 다시 빌드한 jar는 최초에 보관한 파일을 사용한다
+      exclude=(--exclude=app.jar)
+    fi
+    if ! diff -qr "${exclude[@]}" "$dir" "$staging" >/dev/null; then
       echo "같은 커밋의 기존 배포 파일과 내용이 다릅니다" >&2
       exit 1
     fi
-    # jar는 빌드마다 내용이 달라진다. API 묶음은 실행 중에 읽지 않으므로 같은 커밋의 새 빌드로 바꾼다
-    mv -T "$dir" "$staging.old"
-    mv -T "$staging" "$dir"
-    rm -rf -- "$staging.old"
   fi
 
   if [[ $kind == api ]]; then

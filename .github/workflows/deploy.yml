@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: home-server-deploy
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   deploy:
@@ -45,7 +45,19 @@ jobs:
           mkdir bundle
           cp deploy/* bundle/
           cp "$(find build/libs -name '*.jar' ! -name '*-plain.jar')" bundle/app.jar
+      - name: 배포 직전 main 버전 확인
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ $(git rev-parse HEAD) == "$current" ]]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "더 최신 main이 있어 이번 배포를 건너뜁니다"
+          fi
       - name: 홈 서버로 보내기
+        if: steps.release.outputs.current == 'true'
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}

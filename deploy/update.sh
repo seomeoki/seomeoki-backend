@@ -37,6 +37,9 @@ ensure_bucket() {
 
 here=$(pwd)
 previous=$(cat "$root/api-sha" 2>/dev/null || true)
+if [[ $sha == "$previous" ]] && healthy && bucket_ready; then
+  exit 0
+fi
 docker build -q -t "seomeoki-api:$sha" . >/dev/null
 
 cat > "$root/s3.json" <<JSON
@@ -53,7 +56,6 @@ trap 'rm -f "$root/receive.sh.next" "$root/api-sha.next"' EXIT
 
 if ! { switch "$here" && ensure_bucket && mv -f "$root/receive.sh.next" "$root/receive.sh" && mv -f "$root/api-sha.next" "$root/api-sha"; }; then
   echo "새 API 또는 이미지 저장소를 확인하지 못했습니다" >&2
-  API_IMAGE=seomeoki-api:$sha stack "$here" logs --tail 80 api >&2 || true
   prev_dir=$root/api/releases/$previous
   if [[ -n $previous && -d $prev_dir ]] && switch "$prev_dir"; then
     install -m 755 "$prev_dir/receive.sh" "$root/receive.sh"
