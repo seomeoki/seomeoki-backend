@@ -1,5 +1,6 @@
 package com.seomeoki.post;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -19,6 +20,9 @@ import com.seomeoki.user.entity.User;
 import com.seomeoki.user.entity.UserStatus;
 import com.seomeoki.user.repository.UserRepository;
 import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -176,6 +180,31 @@ class PostIntegrationTest extends IntegrationTest {
 
         postService.delete(author, postId);
         assertStaysDeleted(postId);
+    }
+
+    @Test
+    void withdrawalAndPendingModerationLeaveThePostDeleted() throws Exception {
+        Long postId = create(author, "{\"type\":\"STORY\",\"body\":\"처리 중인 글\"}");
+        postService.hide(postId);
+        CyclicBarrier start = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var withdrawal = pool.submit(() -> {
+                start.await(10, TimeUnit.SECONDS);
+                return postService.deleteAllByAuthor(author);
+            });
+            var moderation = pool.submit(() -> {
+                start.await(10, TimeUnit.SECONDS);
+                try {
+                    postService.republish(postId);
+                } catch (ApiException e) {
+                    assertThat(e.getCode()).isEqualTo("POST_DELETED");
+                }
+                return null;
+            });
+            assertThat(withdrawal.get(30, TimeUnit.SECONDS)).isEqualTo(1);
+            moderation.get(30, TimeUnit.SECONDS);
+        }
+        mvc.perform(get("/api/v1/posts/" + postId)).andExpect(status().isGone());
     }
 
     @Test
