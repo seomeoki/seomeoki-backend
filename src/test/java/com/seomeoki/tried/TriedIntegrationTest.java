@@ -59,26 +59,26 @@ class TriedIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.author.id").value(user));
         mvc.perform(json(post("/api/v1/posts/" + recipe + "/tried"), author, "{\"success\":true}"))
-                .andExpect(status().isCreated());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("CANNOT_TRY_OWN"));
         mvc.perform(get("/api/v1/posts/" + recipe))
-                .andExpect(jsonPath("$.recipe.tried.successCount").value(1))
+                .andExpect(jsonPath("$.recipe.tried.successCount").value(0))
                 .andExpect(jsonPath("$.recipe.tried.failCount").value(1))
-                .andExpect(jsonPath("$.recipe.tried.lastSuccessAt").exists())
                 .andExpect(jsonPath("$.recipe.staleStatus").value("NEEDS_RECHECK"));
 
         mvc.perform(json(post("/api/v1/posts/" + recipe + "/tried"), user, "{\"success\":true}"))
                 .andExpect(status().isCreated());
         mvc.perform(get("/api/v1/posts/" + recipe))
-                .andExpect(jsonPath("$.recipe.tried.successCount").value(2))
+                .andExpect(jsonPath("$.recipe.tried.successCount").value(1))
                 .andExpect(jsonPath("$.recipe.staleStatus").value("NORMAL"));
         mvc.perform(get("/api/v1/posts").param("type", "RECIPE"))
-                .andExpect(jsonPath("$.items[?(@.id == " + recipe + ")].recipe.triedSuccessCount").value(2));
+                .andExpect(jsonPath("$.items[?(@.id == " + recipe + ")].recipe.triedSuccessCount").value(1));
 
         mvc.perform(get("/api/v1/posts/" + recipe + "/tried").param("size", "2"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(2))
                 .andExpect(jsonPath("$.items[0].success").value(true))
-                .andExpect(jsonPath("$.nextCursor").exists());
+                .andExpect(jsonPath("$.nextCursor").doesNotExist());
     }
 
     @Test
