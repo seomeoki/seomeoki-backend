@@ -220,42 +220,45 @@ public class PostService {
     @Transactional
     public PostDetailResponse update(Long userId, Long id, PostUpdateRequest req) {
         Post post = ownPost(userId, id);
-        checkRecipeAllowed(post.getType(), req.recipe());
-        checkTopic(req.topicId());
-        checkImages(req.imageUrls());
-        checkSecrets(req.title(), req.body(), req.recipe(), Boolean.TRUE.equals(req.confirm()));
-        if (req.title() != null) {
-            String title = blankToNull(req.title());
+        checkRecipeAllowed(post.getType(), req.getRecipe());
+        checkTopic(req.getTopicId());
+        checkImages(req.getImageUrls());
+        checkSecrets(req.getTitle(), req.getBody(), req.getRecipe(), Boolean.TRUE.equals(req.getConfirm()));
+        if (req.isTitleProvided()) {
+            String title = blankToNull(req.getTitle());
             checkTitle(post.getType(), title);
             post.changeTitle(title);
         }
-        if (req.body() != null) {
-            post.changeBody(req.body());
+        if (req.getBody() != null) {
+            post.changeBody(req.getBody());
         }
-        if (req.topicId() != null) {
-            post.changeTopic(req.topicId());
+        if (req.isTopicIdProvided()) {
+            if (post.getType() == PostType.RECIPE && req.getTopicId() == null) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "TOPIC_REQUIRED", "레시피는 주제를 골라야 합니다");
+            }
+            post.changeTopic(req.getTopicId());
         }
-        if (req.usedRecipeId() != null) {
-            post.changeUsedRecipe(usedRecipe(post.getType(), req.usedRecipeId()));
+        if (req.isUsedRecipeIdProvided()) {
+            post.changeUsedRecipe(usedRecipe(post.getType(), req.getUsedRecipeId()));
         }
-        if (req.tags() != null) {
-            post.replaceTags(tags(req.tags()));
+        if (req.getTags() != null) {
+            post.replaceTags(tags(req.getTags()));
         }
-        if (req.tools() != null) {
-            post.replaceTools(tools(post.getType(), req.tools()));
+        if (req.getTools() != null) {
+            post.replaceTools(tools(post.getType(), req.getTools()));
         }
-        if (req.imageUrls() != null) {
-            post.replaceImages(req.imageUrls());
+        if (req.getImageUrls() != null) {
+            post.replaceImages(req.getImageUrls());
         }
-        RecipeDetail detail = req.recipe() != null ? recipeService.save(post, req.recipe()) : recipeOf(post);
+        RecipeDetail detail = req.getRecipe() != null ? recipeService.save(post, req.getRecipe()) : recipeOf(post);
         checkResultExample(post.getType(), post.getBody(), post.getImageUrls());
         checkQuestionTopic(post.getType(), post.getTopicId());
-        if (req.body() != null) {
-            newMemberLimitService.checkLinksAllowed(userId, req.body());
+        if (req.getBody() != null) {
+            newMemberLimitService.checkLinksAllowed(userId, req.getBody());
         }
         postRepository.flush();
-        if (req.body() != null) {
-            notificationService.notifyMentions(req.body(), userId, NotificationTargetType.POST, id);
+        if (req.getBody() != null) {
+            notificationService.notifyMentions(req.getBody(), userId, NotificationTargetType.POST, id);
         }
         return PostDetailResponse.from(post, detail, toolNames());
     }

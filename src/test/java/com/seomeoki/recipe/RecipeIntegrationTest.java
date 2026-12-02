@@ -76,6 +76,28 @@ class RecipeIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void optionalPostFieldsAreKeptWhenOmittedAndClearedWhenNull() throws Exception {
+        Long recipe = create(author, RECIPE);
+        Long result = create(other, """
+                {"type":"RESULT","title":"사용 후기","body":"결과 https://example.com/r","topicId":3,"usedRecipeId":%d}
+                """.formatted(recipe));
+        String path = "/api/v1/posts/" + result;
+        mvc.perform(json(patch(path), other, "{\"tags\":[]}")).andExpect(status().isOk());
+        mvc.perform(get(path)).andExpect(jsonPath("$.title").value("사용 후기"))
+                .andExpect(jsonPath("$.topicId").value(3)).andExpect(jsonPath("$.usedRecipe.id").value(recipe));
+        mvc.perform(json(patch(path), other, "{\"title\":null,\"topicId\":null,\"usedRecipeId\":null}"))
+                .andExpect(status().isOk());
+        mvc.perform(get(path)).andExpect(jsonPath("$.title").doesNotExist())
+                .andExpect(jsonPath("$.topicId").doesNotExist()).andExpect(jsonPath("$.usedRecipe").doesNotExist());
+        mvc.perform(json(patch("/api/v1/posts/" + recipe), author, "{\"topicId\":null}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("TOPIC_REQUIRED"));
+        mvc.perform(json(patch("/api/v1/posts/" + recipe), author, "{\"title\":null}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[0].field").value("title"));
+        mvc.perform(get("/api/v1/posts/" + recipe)).andExpect(jsonPath("$.topicId").value(3))
+                .andExpect(jsonPath("$.title").value("테스트 먼저 쓰게 하기"));
+    }
+
+    @Test
     void validatesRecipeForm() throws Exception {
         mvc.perform(json(post("/api/v1/posts"), author, "{\"type\":\"RECIPE\",\"title\":\"t\",\"topicId\":1,\"tools\":[{\"toolId\":1}]}"))
                 .andExpect(jsonPath("$.code").value("RECIPE_REQUIRED"));
