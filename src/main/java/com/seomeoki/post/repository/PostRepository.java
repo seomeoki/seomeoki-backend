@@ -42,6 +42,14 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     void addCommentCount(Long id, int delta);
 
     @Modifying
+    @Query("update Post p set p.likeCount = p.likeCount + :delta where p.id = :id")
+    void addLikeCount(Long id, int delta);
+
+    @Modifying
+    @Query("update Post p set p.saveCount = p.saveCount + :delta where p.id = :id")
+    void addSaveCount(Long id, int delta);
+
+    @Modifying
     @Query("update Post p set p.acceptedCommentId = null where p.id = :id and p.acceptedCommentId = :commentId")
     void clearAccepted(Long id, Long commentId);
 }

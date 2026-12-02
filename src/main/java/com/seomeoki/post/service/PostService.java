@@ -16,6 +16,7 @@ import com.seomeoki.post.entity.PostType;
 import com.seomeoki.post.entity.Tag;
 import com.seomeoki.post.repository.PostRepository;
 import com.seomeoki.post.repository.TagRepository;
+import com.seomeoki.reaction.repository.ReactionRepository;
 import com.seomeoki.recipe.dto.RecipeRequest;
 import com.seomeoki.recipe.entity.RecipeDetail;
 import com.seomeoki.recipe.service.RecipeService;
@@ -43,6 +44,7 @@ public class PostService {
     private final UserRepository userRepository;
     private final RecipeService recipeService;
     private final FileService fileService;
+    private final ReactionRepository reactionRepository;
 
     @Transactional
     public PostDetailResponse create(Long userId, PostCreateRequest req) {
@@ -64,10 +66,14 @@ public class PostService {
         return PostDetailResponse.from(post, detail);
     }
 
+    // 로그인한 회원이면 좋아요와 저장 여부를 함께 담는다
     @Transactional(readOnly = true)
-    public PostDetailResponse get(Long id) {
+    public PostDetailResponse get(Long id, Long viewerId) {
         Post post = published(id);
-        return PostDetailResponse.from(post, recipeOf(post));
+        PostDetailResponse.Viewer viewer = viewerId == null ? null : new PostDetailResponse.Viewer(
+                reactionRepository.exists(ReactionRepository.Kind.LIKE, viewerId, id),
+                reactionRepository.exists(ReactionRepository.Kind.SAVE, viewerId, id));
+        return PostDetailResponse.from(post, recipeOf(post)).withViewer(viewer);
     }
 
     @Transactional(readOnly = true)
@@ -165,6 +171,16 @@ public class PostService {
     @Transactional
     public void addCommentCount(Long id, int delta) {
         postRepository.addCommentCount(id, delta);
+    }
+
+    @Transactional
+    public void addLikeCount(Long id, int delta) {
+        postRepository.addLikeCount(id, delta);
+    }
+
+    @Transactional
+    public void addSaveCount(Long id, int delta) {
+        postRepository.addSaveCount(id, delta);
     }
 
     // 채택된 댓글이 지워지면 질문을 다시 답변을 기다리는 상태로 돌린다

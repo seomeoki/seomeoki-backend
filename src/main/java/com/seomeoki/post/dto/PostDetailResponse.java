@@ -25,7 +25,17 @@ public record PostDetailResponse(
         int saveCount,
         boolean pinned,
         Instant createdAt,
-        Instant updatedAt) {
+        Instant updatedAt,
+        Viewer viewer) {
+
+    // 로그인한 회원 본인의 반응. 방문자면 null
+    public record Viewer(boolean liked, boolean saved) {
+    }
+
+    public PostDetailResponse withViewer(Viewer viewer) {
+        return new PostDetailResponse(id, type, title, body, topicId, author, tags, imageUrls, usedRecipe, recipe,
+                acceptedCommentId, likeCount, commentCount, saveCount, pinned, createdAt, updatedAt, viewer);
+    }
 
     // 원본 레시피가 숨김이나 삭제되면 deleted로 표시하고 제목을 감춘다
     public record UsedRecipe(Long id, String title, boolean deleted) {
@@ -39,6 +49,6 @@ public record PostDetailResponse(
                 AuthorResponse.from(p.getAuthor()), p.getTags().stream().map(Tag::getName).toList(),
                 List.copyOf(p.getImageUrls()), used,
                 recipeDetail == null ? null : RecipeResponse.from(recipeDetail), p.getAcceptedCommentId(), p.getLikeCount(),
-                p.getCommentCount(), p.getSaveCount(), p.getPinnedAt() != null, p.getCreatedAt(), p.getUpdatedAt());
+                p.getCommentCount(), p.getSaveCount(), p.getPinnedAt() != null, p.getCreatedAt(), p.getUpdatedAt(), null);
     }
 }

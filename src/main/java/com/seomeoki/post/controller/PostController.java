@@ -51,8 +51,8 @@ public class PostController {
     }
 
     @GetMapping("/{id}")
-    public PostDetailResponse get(@PathVariable Long id) {
-        return postService.get(id);
+    public PostDetailResponse get(@AuthenticationPrincipal LoginUser loginUser, @PathVariable Long id) {
+        return postService.get(id, loginUser == null ? null : loginUser.id());
     }
 
     @PatchMapping("/{id}")
