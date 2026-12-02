@@ -41,6 +41,18 @@ public class CommentController {
         return commentService.createForPost(loginUser.id(), postId, req);
     }
 
+    @GetMapping("/wiki/{slug}/comments")
+    public List<CommentResponse> listForWiki(@PathVariable String slug) {
+        return commentService.listForWiki(slug);
+    }
+
+    @PostMapping("/wiki/{slug}/comments")
+    @ResponseStatus(HttpStatus.CREATED)
+    public CommentResponse createForWiki(@AuthenticationPrincipal LoginUser loginUser, @PathVariable String slug,
+            @Valid @RequestBody CommentCreateRequest req) {
+        return commentService.createForWiki(loginUser.id(), slug, req);
+    }
+
     @PatchMapping("/comments/{id}")
     public CommentResponse update(@AuthenticationPrincipal LoginUser loginUser, @PathVariable Long id,
             @Valid @RequestBody CommentUpdateRequest req) {
