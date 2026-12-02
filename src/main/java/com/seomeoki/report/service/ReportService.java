@@ -105,7 +105,7 @@ public class ReportService {
                 if (type == ReportTargetType.COMMENT) {
                     commentService.hide(report.getTargetId());
                 } else {
-                    postService.hide(postOnly(type, report.getTargetId()));
+                    postService.hide(postOnly(type, report.getTargetId()), actionReason);
                 }
             }
             case DELETE -> postService.delete(postOnly(type, report.getTargetId()));
