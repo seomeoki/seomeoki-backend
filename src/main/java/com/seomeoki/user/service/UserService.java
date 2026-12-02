@@ -141,16 +141,22 @@ public class UserService {
 
     @Transactional(readOnly = true)
     public boolean isAdmin(Long userId) {
-        return userRepository.findById(userId).map(u -> u.getRole() == UserRole.ADMIN).orElse(false);
+        // 제한된 운영자는 운영자로 보지 않는다
+        return userRepository.findById(userId)
+                .map(u -> u.getRole() == UserRole.ADMIN && u.getStatus() == UserStatus.ACTIVE).orElse(false);
     }
 
-    // 운영 계정 제한. 사유 기록은 호출하는 신고 처리 쪽에서 남긴다
+    // 운영 계정 제한. 운영자는 제한할 수 없다
     public void restrict(Long userId, String reason) {
-        getNotWithdrawn(userId).changeStatus(UserStatus.RESTRICTED);
+        User user = getNotWithdrawn(userId);
+        if (user.getRole() == UserRole.ADMIN) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "CANNOT_RESTRICT_ADMIN", "운영자는 제한할 수 없습니다");
+        }
+        user.restrict(reason);
     }
 
     public void unrestrict(Long userId) {
-        getNotWithdrawn(userId).changeStatus(UserStatus.ACTIVE);
+        getNotWithdrawn(userId).unrestrict();
     }
 
     private User getActiveUser(Long userId) {

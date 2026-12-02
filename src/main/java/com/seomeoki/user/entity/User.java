@@ -50,6 +50,8 @@ public class User {
     // 가입 동의 시각
     private Instant agreedAt;
 
+    private String restrictedReason;
+
     private Instant withdrawnAt;
 
     @CreationTimestamp
@@ -124,6 +126,16 @@ public class User {
         profileImageUrl = null;
         topics.clear();
         tools.clear();
+    }
+
+    public void restrict(String reason) {
+        status = UserStatus.RESTRICTED;
+        restrictedReason = reason;
+    }
+
+    public void unrestrict() {
+        status = UserStatus.ACTIVE;
+        restrictedReason = null;
     }
 
     public void changeStatus(UserStatus status) {

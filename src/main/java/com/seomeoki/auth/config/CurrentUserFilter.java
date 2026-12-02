@@ -2,6 +2,7 @@ package com.seomeoki.auth.config;
 
 import com.seomeoki.auth.LoginUser;
 import com.seomeoki.user.entity.User;
+import com.seomeoki.user.entity.UserRole;
 import com.seomeoki.user.entity.UserStatus;
 import com.seomeoki.user.repository.UserRepository;
 import jakarta.servlet.FilterChain;
@@ -55,9 +56,12 @@ class CurrentUserFilter extends OncePerRequestFilter {
 
     private List<GrantedAuthority> authorities(User user) {
         List<GrantedAuthority> list = new ArrayList<>();
-        list.add(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()));
+        // 제한된 운영자는 회원 권한만 남겨 운영 API와 쓰기를 모두 막는다
         if (user.getStatus() == UserStatus.ACTIVE) {
+            list.add(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()));
             list.add(new SimpleGrantedAuthority(WRITE));
+        } else {
+            list.add(new SimpleGrantedAuthority("ROLE_" + UserRole.MEMBER.name()));
         }
         return list;
     }
