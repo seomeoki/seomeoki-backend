@@ -1,5 +1,6 @@
 package com.seomeoki.tried;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -10,9 +11,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.seomeoki.IntegrationTest;
 import com.seomeoki.auth.LoginUser;
+import com.seomeoki.tried.dto.TriedRequest;
+import com.seomeoki.tried.dto.TriedResponse;
+import com.seomeoki.tried.service.TriedService;
 import com.seomeoki.user.entity.User;
 import com.seomeoki.user.repository.UserRepository;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,6 +42,9 @@ class TriedIntegrationTest extends IntegrationTest {
 
     @Autowired
     JdbcClient jdbc;
+
+    @Autowired
+    TriedService triedService;
 
     Long author;
     Long user;
@@ -79,6 +91,54 @@ class TriedIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.items.length()").value(2))
                 .andExpect(jsonPath("$.items[0].success").value(true))
                 .andExpect(jsonPath("$.nextCursor").doesNotExist());
+    }
+
+    @Test
+    void concurrentChangesKeepSummaryInSyncWithEntries() throws Exception {
+        TriedRequest success = new TriedRequest(true, null, null, null, null);
+        TriedRequest failure = new TriedRequest(false, null, null, null, null);
+        together(() -> triedService.create(user, recipe, success), () -> triedService.create(user, recipe, failure),
+                () -> triedService.create(user, recipe, success), () -> triedService.create(user, recipe, failure));
+        List<TriedResponse> entries = assertSummary(2, 2);
+
+        Long toUpdate = entries.stream().filter(t -> !t.success()).findFirst().orElseThrow().id();
+        Long toDelete = entries.stream().filter(TriedResponse::success).findFirst().orElseThrow().id();
+        together(() -> triedService.create(user, recipe, success), () -> triedService.update(user, toUpdate, success),
+                () -> triedService.delete(user, toDelete));
+        assertSummary(3, 1);
+    }
+
+    private List<TriedResponse> assertSummary(int successes, int failures) throws Exception {
+        List<TriedResponse> entries = triedService.list(recipe, null, 20).items();
+        assertThat(entries).hasSize(successes + failures);
+        assertThat(entries.stream().filter(TriedResponse::success).count()).isEqualTo(successes);
+        mvc.perform(get("/api/v1/posts/" + recipe))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recipe.tried.successCount").value(successes))
+                .andExpect(jsonPath("$.recipe.tried.failCount").value(failures));
+        assertThat(jdbc.sql("""
+                select r.last_success_at is not distinct from (select max(t.created_at) from tried t
+                    where t.recipe_post_id = r.post_id and t.success)
+                from recipe_details r where r.post_id = ?
+                """).param(recipe).query(Boolean.class).single()).isTrue();
+        return entries;
+    }
+
+    private static void together(Runnable... changes) throws Exception {
+        CyclicBarrier start = new CyclicBarrier(changes.length);
+        try (var pool = Executors.newFixedThreadPool(changes.length)) {
+            List<Future<?>> results = new ArrayList<>();
+            for (Runnable change : changes) {
+                results.add(pool.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    change.run();
+                    return null;
+                }));
+            }
+            for (Future<?> result : results) {
+                result.get(30, TimeUnit.SECONDS);
+            }
+        }
     }
 
     @Test
