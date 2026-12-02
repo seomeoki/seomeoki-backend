@@ -14,7 +14,6 @@ public record ProfileUpdateRequest(
         @Size(max = 500)
         @Pattern(regexp = "^$|^https?://\\S+$", message = "이미지 주소 형식이 올바르지 않습니다")
         String profileImageUrl,
-        @Size(min = 1, message = "관심 주제를 하나 이상 골라 주세요")
         Set<@NotNull Long> topicIds,
         @Size(max = 20)
         Set<@NotNull Long> toolIds) {

@@ -47,6 +47,9 @@ public class User {
 
     private Instant onboardedAt;
 
+    // 가입 동의 시각
+    private Instant agreedAt;
+
     private Instant withdrawnAt;
 
     @CreationTimestamp
@@ -84,6 +87,9 @@ public class User {
         changeTools(tools);
         if (onboardedAt == null) {
             onboardedAt = Instant.now();
+        }
+        if (agreedAt == null) {
+            agreedAt = Instant.now();
         }
     }
 

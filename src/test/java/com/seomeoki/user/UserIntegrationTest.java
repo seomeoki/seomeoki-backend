@@ -74,9 +74,6 @@ class UserIntegrationTest extends IntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("nickname"));
         onboard(id, "공백 있음", "[1]", "[]").andExpect(status().isBadRequest());
-        onboard(id, nickname(), "[]", "[]")
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.fieldErrors[0].field").value("topicIds"));
         onboard(id, nickname(), "[999]", "[]")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("TOPIC_NOT_FOUND"));
@@ -157,7 +154,7 @@ class UserIntegrationTest extends IntegrationTest {
         return mvc.perform(put("/api/v1/users/me/onboarding").with(login(id)).with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"nickname\":\"" + nickname + "\",\"topicIds\":" + topicIds
-                        + ",\"toolIds\":" + toolIds + "}"));
+                        + ",\"toolIds\":" + toolIds + ",\"agreed\":true}"));
     }
 
     private Long newUser() {
