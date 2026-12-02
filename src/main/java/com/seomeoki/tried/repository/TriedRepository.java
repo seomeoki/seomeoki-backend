@@ -2,11 +2,15 @@ package com.seomeoki.tried.repository;
 
 import com.seomeoki.tried.entity.Tried;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
 public interface TriedRepository extends JpaRepository<Tried, Long> {
+
+    @Query("select t.recipePostId from Tried t where t.id = :id")
+    Optional<Long> findRecipePostId(Long id);
 
     @Query("""
             select t from Tried t join fetch t.user

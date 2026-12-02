@@ -55,7 +55,10 @@ public class TriedService {
 
     @Transactional
     public TriedResponse create(Long userId, Long postId, TriedRequest req) {
-        Long recipeAuthorId = recipeService.checkTriable(postId, userId);
+        Long recipeAuthorId = recipeService.lockForTried(postId);
+        if (recipeAuthorId.equals(userId)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "CANNOT_TRY_OWN", "자기 레시피에는 써봤어요를 남길 수 없습니다");
+        }
         validate(req);
         Tried tried = triedRepository.save(new Tried(postId, userRepository.getReferenceById(userId), req.success(),
                 req.toolId(), req.note(), req.imageUrl()));
@@ -85,17 +88,21 @@ public class TriedService {
     }
 
     private Tried own(Long userId, Long id) {
-        Tried tried = triedRepository.findById(id)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "TRIED_NOT_FOUND", "써봤어요를 찾을 수 없습니다"));
+        Long postId = triedRepository.findRecipePostId(id).orElseThrow(TriedService::notFound);
         try {
-            recipeService.checkPublished(tried.getRecipePostId());
+            recipeService.lockForTried(postId);
         } catch (ApiException e) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "TRIED_NOT_FOUND", "써봤어요를 찾을 수 없습니다");
+            throw notFound();
         }
+        Tried tried = triedRepository.findById(id).orElseThrow(TriedService::notFound);
         if (!tried.isWrittenBy(userId)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "NOT_TRIED_AUTHOR", "남긴 사람만 할 수 있습니다");
         }
         return tried;
+    }
+
+    private static ApiException notFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, "TRIED_NOT_FOUND", "써봤어요를 찾을 수 없습니다");
     }
 
     private void validate(TriedRequest req) {
