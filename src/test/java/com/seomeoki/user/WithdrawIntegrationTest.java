@@ -78,7 +78,7 @@ class WithdrawIntegrationTest extends IntegrationTest {
         // 같은 소셜 계정은 새 회원으로 가입되고 이전 닉네임을 다시 쓸 수 있다
         Long again = socialLoginService.findOrCreateUser("kakao", providerId);
         assertThat(again).isNotEqualTo(id);
-        userService.onboard(again, new OnboardingRequest(nickname, Set.of(1L), Set.of()));
+        userService.onboard(again, new OnboardingRequest(nickname, Set.of(1L), Set.of(), true));
     }
 
     @Test
@@ -116,7 +116,7 @@ class WithdrawIntegrationTest extends IntegrationTest {
 
     private String onboard(Long id) {
         String nickname = "탈퇴_" + System.nanoTime() % 100000 + SEQ.incrementAndGet();
-        userService.onboard(id, new OnboardingRequest(nickname, Set.of(1L), Set.of()));
+        userService.onboard(id, new OnboardingRequest(nickname, Set.of(1L), Set.of(), true));
         return nickname;
     }
 
