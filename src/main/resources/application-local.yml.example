@@ -1,0 +1,19 @@
+# 로컬 전용 설정 예시
+# 이 파일을 같은 폴더에 application-local.yml 이름으로 복사한 뒤 키를 넣는다
+# application-local.yml은 .gitignore에 있어 저장소에 올라가지 않는다
+# 키 줄을 주석으로 두면 가짜 기본값으로 앱이 뜨고 실제 로그인만 안 된다
+
+server:
+  port: 8080
+
+# spring:
+#   security:
+#     oauth2:
+#       client:
+#         registration:
+#           google:
+#             client-id: 구글 클라이언트 ID
+#             client-secret: 구글 클라이언트 보안 비밀번호
+#           kakao:
+#             client-id: 카카오 REST API 키
+#             client-secret: 카카오 Client Secret 코드
