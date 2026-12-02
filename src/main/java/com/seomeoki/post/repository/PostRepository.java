@@ -57,6 +57,8 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     @Query("select p from Post p join fetch p.author where p.id in :ids and p.status = :status")
     List<Post> findAllWithAuthor(Collection<Long> ids, PostStatus status);
 
+    long countByStatusAndPinnedAtIsNotNull(PostStatus status);
+
     @Query("select p.author.id from Post p where p.id = :id")
     Optional<Long> findAuthorId(Long id);
 
