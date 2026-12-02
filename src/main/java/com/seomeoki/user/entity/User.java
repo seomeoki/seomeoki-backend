@@ -109,6 +109,17 @@ public class User {
         this.tools.addAll(tools);
     }
 
+    // 프로필 정보를 지우고 탈퇴 상태로 바꾼다. 닉네임은 다른 사람이 다시 쓸 수 있다
+    public void withdraw() {
+        status = UserStatus.WITHDRAWN;
+        withdrawnAt = Instant.now();
+        nickname = null;
+        bio = null;
+        profileImageUrl = null;
+        topics.clear();
+        tools.clear();
+    }
+
     public void changeStatus(UserStatus status) {
         this.status = status;
     }
