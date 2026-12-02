@@ -9,6 +9,9 @@ import com.seomeoki.comment.entity.CommentTargetType;
 import com.seomeoki.comment.repository.CommentRepository;
 import com.seomeoki.common.ApiException;
 import com.seomeoki.common.SecretScanner;
+import com.seomeoki.notification.NotificationTargetType;
+import com.seomeoki.notification.NotificationType;
+import com.seomeoki.notification.service.NotificationService;
 import com.seomeoki.post.dto.PostRef;
 import com.seomeoki.post.service.PostService;
 import com.seomeoki.user.repository.UserRepository;
@@ -31,6 +34,7 @@ public class CommentService {
     private final UserRepository userRepository;
     private final PostService postService;
     private final WikiService wikiService;
+    private final NotificationService notificationService;
 
     // ponytail: 글 하나의 댓글을 한 번에 돌려준다. 댓글이 수백 개를 넘으면 커서 방식으로 나눈다
     @Transactional(readOnly = true)
@@ -63,21 +67,25 @@ public class CommentService {
 
     @Transactional
     public CommentResponse createForPost(Long userId, Long postId, CommentCreateRequest req) {
-        postService.publishedRef(postId);
-        Comment comment = create(userId, CommentTargetType.POST, postId, req);
+        PostRef post = postService.publishedRef(postId);
+        Comment comment = create(userId, CommentTargetType.POST, postId, req, post.authorId());
         postService.addCommentCount(postId, 1);
         return CommentResponse.of(comment, false, List.of());
     }
 
     @Transactional
     public CommentResponse createForWiki(Long userId, String slug, CommentCreateRequest req) {
-        Comment comment = create(userId, CommentTargetType.WIKI, wikiService.getDocumentId(slug), req);
+        // 위키 문서에는 작성자가 없어 답글과 멘션만 알린다
+        Comment comment = create(userId, CommentTargetType.WIKI, wikiService.getDocumentId(slug), req, null);
         return CommentResponse.of(comment, false, List.of());
     }
 
-    private Comment create(Long userId, CommentTargetType targetType, Long targetId, CommentCreateRequest req) {
+    // 글 작성자와 부모 댓글 작성자에게 댓글 알림을, 본문의 @닉네임에게 멘션 알림을 보낸다. 같은 사람이면 한 번만
+    private Comment create(Long userId, CommentTargetType targetType, Long targetId, CommentCreateRequest req,
+            Long targetAuthorId) {
+        Comment parent = null;
         if (req.parentId() != null) {
-            Comment parent = commentRepository.findById(req.parentId())
+            parent = commentRepository.findById(req.parentId())
                     .filter(p -> p.getTargetType() == targetType && p.getTargetId().equals(targetId))
                     .filter(Comment::isPublished)
                     .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "PARENT_COMMENT_NOT_FOUND",
@@ -87,8 +95,17 @@ public class CommentService {
             }
         }
         SecretScanner.check(Map.of("body", req.body()), Boolean.TRUE.equals(req.confirm()));
-        return commentRepository.save(new Comment(targetType, targetId,
+        Comment comment = commentRepository.save(new Comment(targetType, targetId,
                 userRepository.getReferenceById(userId), req.parentId(), req.body()));
+        Long parentAuthorId = parent == null ? null : parent.getAuthor().getId();
+        notificationService.notify(targetAuthorId, NotificationType.COMMENT, userId,
+                NotificationTargetType.COMMENT, comment.getId());
+        if (!Objects.equals(parentAuthorId, targetAuthorId)) {
+            notificationService.notify(parentAuthorId, NotificationType.COMMENT, userId,
+                    NotificationTargetType.COMMENT, comment.getId());
+        }
+        notificationService.notifyMentions(req.body(), userId, NotificationTargetType.COMMENT, comment.getId());
+        return comment;
     }
 
     @Transactional
@@ -97,6 +114,8 @@ public class CommentService {
         SecretScanner.check(Map.of("body", req.body()), Boolean.TRUE.equals(req.confirm()));
         comment.changeBody(req.body());
         commentRepository.flush();
+        // 고치며 새로 넣은 멘션도 알린다. 이미 받은 사람에게는 쌓이지 않는다
+        notificationService.notifyMentions(req.body(), userId, NotificationTargetType.COMMENT, comment.getId());
         return CommentResponse.of(comment, false, List.of());
     }
 
@@ -120,12 +139,20 @@ public class CommentService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "CANNOT_ACCEPT_OWN", "자기 댓글은 채택할 수 없습니다");
         }
         postService.accept(userId, postId, commentId);
+        notificationService.notify(comment.getAuthor().getId(), NotificationType.ACCEPTED, userId,
+                NotificationTargetType.COMMENT, commentId);
     }
 
     // 운영 처리용. 작성자를 확인하지 않는다
     @Transactional
     public void hide(Long commentId) {
         remove(find(commentId), CommentStatus.HIDDEN);
+    }
+
+    // 운영 처리용 삭제. 작성자를 확인하지 않는다
+    @Transactional
+    public void delete(Long commentId) {
+        remove(find(commentId), CommentStatus.DELETED);
     }
 
     @Transactional(readOnly = true)

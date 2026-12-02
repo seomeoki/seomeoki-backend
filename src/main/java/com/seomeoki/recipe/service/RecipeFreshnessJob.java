@@ -1,5 +1,8 @@
 package com.seomeoki.recipe.service;
 
+import com.seomeoki.notification.NotificationTargetType;
+import com.seomeoki.notification.NotificationType;
+import com.seomeoki.notification.service.NotificationService;
 import com.seomeoki.recipe.config.RecipeFreshnessProperties;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +22,7 @@ public class RecipeFreshnessJob {
 
     private final JdbcClient jdbc;
     private final RecipeFreshnessProperties props;
+    private final NotificationService notificationService;
 
     public record StaleRecipe(Long postId, Long authorId) {
     }
@@ -40,6 +44,8 @@ public class RecipeFreshnessJob {
                 .query((rs, i) -> new StaleRecipe(rs.getLong("post_id"), rs.getLong("author_id")))
                 .list();
         log.info("다시 확인 필요로 바꾼 레시피 {}개", stale.size());
+        stale.forEach(r -> notificationService.notify(r.authorId(), NotificationType.RECHECK_REQUEST, null,
+                NotificationTargetType.POST, r.postId()));
         return stale;
     }
 }

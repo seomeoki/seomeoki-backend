@@ -7,6 +7,9 @@ import com.seomeoki.common.SecretScanner;
 import com.seomeoki.file.service.FileService;
 import com.seomeoki.post.dto.PostCreateRequest;
 import com.seomeoki.follow.service.FollowService;
+import com.seomeoki.notification.NotificationTargetType;
+import com.seomeoki.notification.NotificationType;
+import com.seomeoki.notification.service.NotificationService;
 import com.seomeoki.post.dto.PostDetailResponse;
 import com.seomeoki.post.dto.PostListQuery;
 import com.seomeoki.post.dto.PostToolRequest;
@@ -53,6 +56,7 @@ public class PostService {
     private final ReactionRepository reactionRepository;
     private final FollowService followService;
     private final TaxonomyService taxonomyService;
+    private final NotificationService notificationService;
 
     @Transactional
     public PostDetailResponse create(Long userId, PostCreateRequest req) {
@@ -72,6 +76,7 @@ public class PostService {
         post.replaceTools(tools(req.type(), req.tools() == null ? List.of() : req.tools()));
         post.replaceImages(req.imageUrls() == null ? List.of() : req.imageUrls());
         postRepository.save(post);
+        notificationService.notifyMentions(body, userId, NotificationTargetType.POST, post.getId());
         RecipeDetail detail = recipe ? recipeService.save(post, req.recipe()) : null;
         return PostDetailResponse.from(post, detail, toolNames());
     }
@@ -195,6 +200,9 @@ public class PostService {
         }
         RecipeDetail detail = req.recipe() != null ? recipeService.save(post, req.recipe()) : recipeOf(post);
         postRepository.flush();
+        if (req.body() != null) {
+            notificationService.notifyMentions(req.body(), userId, NotificationTargetType.POST, id);
+        }
         return PostDetailResponse.from(post, detail, toolNames());
     }
 

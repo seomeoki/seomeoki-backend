@@ -4,6 +4,9 @@ import com.seomeoki.common.ApiException;
 import com.seomeoki.common.CursorPage;
 import com.seomeoki.common.SecretScanner;
 import com.seomeoki.file.service.FileService;
+import com.seomeoki.notification.NotificationTargetType;
+import com.seomeoki.notification.NotificationType;
+import com.seomeoki.notification.service.NotificationService;
 import com.seomeoki.recipe.config.RecipeFreshnessProperties;
 import com.seomeoki.recipe.service.RecipeService;
 import com.seomeoki.taxonomy.service.TaxonomyService;
@@ -33,6 +36,7 @@ public class TriedService {
     private final UserRepository userRepository;
     private final TaxonomyService taxonomyService;
     private final RecipeFreshnessProperties freshness;
+    private final NotificationService notificationService;
 
     @Transactional(readOnly = true)
     public CursorPage<TriedResponse> list(Long postId, Long cursor, int size) {
@@ -51,11 +55,12 @@ public class TriedService {
 
     @Transactional
     public TriedResponse create(Long userId, Long postId, TriedRequest req) {
-        recipeService.checkTriable(postId, userId);
+        Long recipeAuthorId = recipeService.checkTriable(postId, userId);
         validate(req);
         Tried tried = triedRepository.save(new Tried(postId, userRepository.getReferenceById(userId), req.success(),
                 req.toolId(), req.note(), req.imageUrl()));
         refreshSummary(postId, req.success());
+        notificationService.notify(recipeAuthorId, NotificationType.TRIED, userId, NotificationTargetType.POST, postId);
         return TriedResponse.from(tried);
     }
 

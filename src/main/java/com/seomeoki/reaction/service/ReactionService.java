@@ -1,7 +1,11 @@
 package com.seomeoki.reaction.service;
 
 import com.seomeoki.common.CursorPage;
+import com.seomeoki.post.dto.PostRef;
 import com.seomeoki.post.dto.PostSummaryResponse;
+import com.seomeoki.notification.NotificationTargetType;
+import com.seomeoki.notification.NotificationType;
+import com.seomeoki.notification.service.NotificationService;
 import com.seomeoki.post.service.PostService;
 import com.seomeoki.reaction.repository.ReactionRepository;
 import com.seomeoki.reaction.repository.ReactionRepository.Kind;
@@ -17,13 +21,16 @@ public class ReactionService {
 
     private final ReactionRepository reactionRepository;
     private final PostService postService;
+    private final NotificationService notificationService;
 
     // 여러 번 눌러도 한 번만 센다
     @Transactional
     public void like(Long userId, Long postId) {
-        postService.publishedRef(postId);
+        PostRef post = postService.publishedRef(postId);
         if (reactionRepository.add(Kind.LIKE, userId, postId)) {
             postService.addLikeCount(postId, 1);
+            notificationService.notify(post.authorId(), NotificationType.LIKE, userId,
+                    NotificationTargetType.POST, postId);
         }
     }
 
