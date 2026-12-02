@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo=$(cd "$(dirname "$0")/../../.." && pwd)
+fixture=$(mktemp -d)
+trap 'rm -rf "$fixture"' EXIT
+export SEOMEOKI_ROOT=$fixture
+export PATH="$fixture/bin:$PATH"
+old=$(printf '%040d' 1)
+new=$(printf '%040d' 2)
+export TEST_NEW_SHA=$new
+mkdir -p "$fixture/bin" "$fixture/bundle/assets"
+cp "$repo/deploy/receive.sh" "$fixture/"
+cat > "$fixture/bin/curl" <<'SH'
+#!/usr/bin/env bash
+set -eu
+if [[ ${*: -1} == */api/v1/posts ]]; then
+  [[ ${TEST_FAILURE:-} != api_health || $(cat "$SEOMEOKI_ROOT/running") != "$TEST_NEW_SHA" ]]
+else
+  [[ ${TEST_FAILURE:-} != web_health ]] || exit 1
+  cat "$SEOMEOKI_ROOT/web/current/index.html"
+fi
+SH
+cat > "$fixture/bin/docker" <<'SH'
+#!/usr/bin/env bash
+set -eu
+case "$*" in
+  *" up -d "*)
+    sha=${API_IMAGE#*:}
+    echo "$sha" > "$SEOMEOKI_ROOT/running"
+    [[ ${TEST_FAILURE:-} != api_start || $sha != "$TEST_NEW_SHA" ]]
+    ;;
+  *s3.bucket.list*) [[ ${TEST_FAILURE:-} != bucket ]] && echo seomeoki ;;
+  *s3.bucket.create*) [[ ${TEST_FAILURE:-} != bucket ]] ;;
+esac
+SH
+printf '#!/bin/sh\nexit 0\n' > "$fixture/bin/sleep"
+chmod +x "$fixture"/bin/*
+
+web() {
+  tar -cz -C "$fixture/bundle" . | SSH_ORIGINAL_COMMAND="$1" bash "$fixture/receive.sh" web
+}
+echo first > "$fixture/bundle/index.html"
+echo first > "$fixture/bundle/assets/first.js"
+web "$old"
+web "$old"
+echo changed > "$fixture/bundle/index.html"
+if web "$old"; then exit 1; fi
+test "$(cat "$fixture/web/current/index.html")" = first
+echo second > "$fixture/bundle/index.html"
+mv "$fixture/bundle/assets/first.js" "$fixture/bundle/assets/second.js"
+if TEST_FAILURE=web_health web "$new"; then exit 1; fi
+test "$(readlink "$fixture/web/current")" = "releases/$old"
+web "$new"
+test "$(cat "$fixture/web/current/index.html")" = second
+test "$(cat "$fixture/web/previous.1/assets/first.js")" = first
+if printf 'invalid archive' | SSH_ORIGINAL_COMMAND="$new" bash "$fixture/receive.sh" web; then exit 1; fi
+test "$(cat "$fixture/web/current/index.html")" = second
+
+for sha in "$old" "$new"; do
+  mkdir -p "$fixture/api/releases/$sha"
+  cp "$repo"/deploy/{receive.sh,update.sh,compose.yaml,nginx.conf} "$fixture/api/releases/$sha/"
+done
+printf 'STORAGE_ACCESS_KEY=fixture\nSTORAGE_SECRET_KEY=fixture\n' > "$fixture/.env"
+echo "$old" > "$fixture/api-sha"
+for failure in api_start api_health bucket; do
+  if TEST_FAILURE=$failure bash "$fixture/api/releases/$new/update.sh" "$new"; then exit 1; fi
+  test "$(cat "$fixture/api-sha")" = "$old"
+  test "$(cat "$fixture/running")" = "$old"
+done
+bash "$fixture/api/releases/$new/update.sh" "$new"
+test "$(cat "$fixture/api-sha")" = "$new"
