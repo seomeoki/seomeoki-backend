@@ -1,0 +1,143 @@
+package com.seomeoki.post.entity;
+
+import com.seomeoki.user.entity.User;
+import jakarta.persistence.CollectionTable;
+import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinTable;
+import jakarta.persistence.ManyToMany;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OrderBy;
+import jakarta.persistence.OrderColumn;
+import jakarta.persistence.Table;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import org.hibernate.annotations.BatchSize;
+import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
+
+@Entity
+@Table(name = "posts")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class Post {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "author_id")
+    private User author;
+
+    @Enumerated(EnumType.STRING)
+    private PostType type;
+
+    private String title;
+
+    private String body;
+
+    private Long topicId;
+
+    @Enumerated(EnumType.STRING)
+    private PostStatus status;
+
+    private Instant pinnedAt;
+
+    private Long acceptedCommentId;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "used_recipe_id")
+    private Post usedRecipe;
+
+    private int likeCount;
+
+    private int commentCount;
+
+    private int saveCount;
+
+    @BatchSize(size = 100)
+    @ManyToMany
+    @JoinTable(name = "post_tags", joinColumns = @JoinColumn(name = "post_id"),
+            inverseJoinColumns = @JoinColumn(name = "tag_id"))
+    @OrderBy("id")
+    private List<Tag> tags = new ArrayList<>();
+
+    @BatchSize(size = 100)
+    @ElementCollection
+    @CollectionTable(name = "post_images", joinColumns = @JoinColumn(name = "post_id"))
+    @Column(name = "url")
+    @OrderColumn(name = "sort_order")
+    private List<String> imageUrls = new ArrayList<>();
+
+    @CreationTimestamp
+    @Column(updatable = false)
+    private Instant createdAt;
+
+    @UpdateTimestamp
+    private Instant updatedAt;
+
+    public Post(User author, PostType type, String title, String body, Long topicId, Post usedRecipe) {
+        this.author = author;
+        this.type = type;
+        this.title = title;
+        this.body = body;
+        this.topicId = topicId;
+        this.usedRecipe = usedRecipe;
+        this.status = PostStatus.PUBLISHED;
+    }
+
+    public boolean isPublished() {
+        return status == PostStatus.PUBLISHED;
+    }
+
+    public boolean isWrittenBy(Long userId) {
+        return author.getId().equals(userId);
+    }
+
+    public void changeTitle(String title) {
+        this.title = title;
+    }
+
+    public void changeBody(String body) {
+        this.body = body;
+    }
+
+    public void changeTopic(Long topicId) {
+        this.topicId = topicId;
+    }
+
+    public void changeUsedRecipe(Post usedRecipe) {
+        this.usedRecipe = usedRecipe;
+    }
+
+    public void replaceTags(List<Tag> tags) {
+        this.tags.clear();
+        this.tags.addAll(tags);
+    }
+
+    public void replaceImages(List<String> urls) {
+        this.imageUrls.clear();
+        this.imageUrls.addAll(urls);
+    }
+
+    public void changeStatus(PostStatus status) {
+        this.status = status;
+    }
+
+    public void pin(boolean pinned) {
+        this.pinnedAt = pinned ? Instant.now() : null;
+    }
+}
