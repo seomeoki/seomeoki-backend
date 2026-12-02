@@ -31,6 +31,12 @@ public class WikiQueryRepository {
         this.jdbc = jdbc;
     }
 
+    // 예약 주소와 숫자 접미사 주소가 동시에 배정되지 않도록 한다
+    public void lockReservedSlug(String slug) {
+        jdbc.sql("select pg_advisory_xact_lock(hashtext('wiki_slug'), hashtext(:slug))")
+                .param("slug", slug).query((rs, i) -> true).single();
+    }
+
     public List<WikiSummaryResponse> findDocuments(WikiKind kind, long cursor, int limit) {
         return jdbc.sql("""
                         select id, slug, title, kind, current_revision_no, updated_at from wiki_documents
