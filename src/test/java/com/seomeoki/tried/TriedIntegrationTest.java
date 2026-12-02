@@ -43,7 +43,7 @@ class TriedIntegrationTest extends IntegrationTest {
         author = userRepository.save(User.newMember()).getId();
         user = userRepository.save(User.newMember()).getId();
         recipe = id(mvc.perform(json(post("/api/v1/posts"), author, """
-                {"type":"RECIPE","title":"레시피","topicId":1,"tools":[{"toolId":1}],
+                {"type":"RECIPE","title":"레시피","topicId":1,"tools":[{"toolId":1,"modelName":"검증 모델"}],
                  "recipe":{"summary":"s","difficulty":"BEGINNER","prompt":"p","resultText":"r"}}
                 """)).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
     }
