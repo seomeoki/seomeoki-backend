@@ -36,6 +36,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/users").hasAuthority(CurrentUserFilter.WRITE)
                         .requestMatchers(HttpMethod.GET, "/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/posts/*/copy", "/api/v1/auth/logout").permitAll()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/onboarding").authenticated()
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/users/me").authenticated()
                         // 제한된 회원도 탈퇴와 알림 읽음 처리는 할 수 있다
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/users/me").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/notifications/read").authenticated()
