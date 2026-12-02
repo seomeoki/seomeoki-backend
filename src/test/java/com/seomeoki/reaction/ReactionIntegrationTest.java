@@ -84,15 +84,15 @@ class ReactionIntegrationTest extends IntegrationTest {
         Long a = newPost("a");
         Long b = newPost("b");
         Long c = newPost("c");
-        Long hidden = newPost("숨긴 글");
-        Long deleted = newPost("삭제한 글");
+        Long hidden = newPost(reader, "숨긴 글");
+        Long deleted = newPost(reader, "삭제한 글");
         for (Long id : List.of(a, b, c, hidden, deleted)) {
             mvc.perform(put("/api/v1/posts/" + id + "/save").with(login(reader)).with(csrf()))
                     .andExpect(status().isNoContent());
         }
         postService.hide(b);
         postService.hide(hidden);
-        postService.delete(author, deleted);
+        postService.delete(reader, deleted);
 
         String first = mvc.perform(get("/api/v1/users/me/saves").param("size", "1").with(login(reader)))
                 .andExpect(status().isOk())
@@ -117,7 +117,11 @@ class ReactionIntegrationTest extends IntegrationTest {
     }
 
     private Long newPost(String title) throws Exception {
-        String res = mvc.perform(post("/api/v1/posts").with(login(author)).with(csrf())
+        return newPost(author, title);
+    }
+
+    private Long newPost(Long authorId, String title) throws Exception {
+        String res = mvc.perform(post("/api/v1/posts").with(login(authorId)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"type\":\"STORY\",\"title\":\"" + title + "\",\"body\":\"b\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
