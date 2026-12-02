@@ -11,10 +11,10 @@ import com.seomeoki.user.dto.WithdrawRequest;
 import com.seomeoki.user.entity.User;
 import com.seomeoki.user.entity.UserRole;
 import com.seomeoki.user.entity.UserStatus;
-import com.seomeoki.user.event.UserWithdrawnEvent;
 import com.seomeoki.user.repository.UserRepository;
 import com.seomeoki.follow.dto.PersonResponse;
 import com.seomeoki.post.dto.AuthorResponse;
+import com.seomeoki.post.service.PostService;
 import com.seomeoki.user.repository.RecommendationRepository;
 import java.util.Collection;
 import java.util.List;
@@ -22,7 +22,6 @@ import org.springframework.data.domain.Limit;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,18 +40,18 @@ public class UserService {
     private final TaxonomyService taxonomyService;
     private final FollowService followService;
     private final SocialAccountRepository socialAccountRepository;
-    private final ApplicationEventPublisher events;
+    private final PostService postService;
     private final RecommendationRepository recommendationRepository;
 
     public UserService(UserRepository userRepository, TaxonomyService taxonomyService, FollowService followService,
-            SocialAccountRepository socialAccountRepository, ApplicationEventPublisher events,
+            SocialAccountRepository socialAccountRepository, PostService postService,
             RecommendationRepository recommendationRepository) {
         this.recommendationRepository = recommendationRepository;
         this.userRepository = userRepository;
         this.taxonomyService = taxonomyService;
         this.followService = followService;
         this.socialAccountRepository = socialAccountRepository;
-        this.events = events;
+        this.postService = postService;
     }
 
     // 회원 행은 글과 위키 이력이 참조하므로 남기고 개인 정보만 지운다
@@ -62,8 +61,10 @@ public class UserService {
         user.withdraw();
         socialAccountRepository.deleteByUserId(userId);
         followService.removeAllOf(userId);
-        events.publishEvent(new UserWithdrawnEvent(userId,
-                request.postHandling() == WithdrawRequest.PostHandling.DELETE));
+        // 익명을 고르면 글은 남고 작성자 표시만 탈퇴 회원으로 바뀐다
+        if (request.postHandling() == WithdrawRequest.PostHandling.DELETE) {
+            postService.deleteAllByAuthor(userId);
+        }
     }
 
     public ProfileResponse onboard(Long userId, OnboardingRequest request) {

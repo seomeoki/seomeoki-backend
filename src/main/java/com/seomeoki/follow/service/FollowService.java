@@ -2,6 +2,9 @@ package com.seomeoki.follow.service;
 
 import com.seomeoki.common.ApiException;
 import com.seomeoki.follow.repository.FollowRepository;
+import com.seomeoki.notification.NotificationTargetType;
+import com.seomeoki.notification.NotificationType;
+import com.seomeoki.notification.service.NotificationService;
 import com.seomeoki.user.entity.User;
 import com.seomeoki.user.entity.UserStatus;
 import com.seomeoki.user.repository.UserRepository;
@@ -26,16 +29,23 @@ public class FollowService {
 
     private final FollowRepository followRepository;
     private final UserRepository userRepository;
+    private final NotificationService notificationService;
 
-    public FollowService(FollowRepository followRepository, UserRepository userRepository) {
+    public FollowService(FollowRepository followRepository, UserRepository userRepository,
+            NotificationService notificationService) {
         this.followRepository = followRepository;
         this.userRepository = userRepository;
+        this.notificationService = notificationService;
     }
 
     // 이미 팔로우 중이면 그대로 둔다
     public void follow(Long followerId, String nickname) {
         Long followeeId = target(followerId, nickname);
-        followRepository.insertIgnore(followerId, followeeId);
+        // 새로 팔로우한 경우에만 알린다. 취소 뒤 다시 팔로우하면 기존 알림이 맨 위로 올라간다
+        if (followRepository.insertIgnore(followerId, followeeId) > 0) {
+            notificationService.notify(followeeId, NotificationType.NEW_FOLLOWER, followerId,
+                    NotificationTargetType.USER, followerId);
+        }
     }
 
     public void unfollow(Long followerId, String nickname) {
