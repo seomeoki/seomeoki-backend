@@ -21,14 +21,14 @@ def check_response(method, path, status, expected):
     print(f"{method} {path} {status}", flush=True)
 
 
-def member_request(context, origin, method, path, expected, body=None):
-    headers = {}
-    if method != "GET":
-        csrf = next(cookie for cookie in context.cookies() if cookie["name"] == "XSRF-TOKEN")
-        headers["X-XSRF-TOKEN"] = unquote(csrf["value"])
-    response = context.request.fetch(origin + API + path, method=method, headers=headers, data=body)
-    check_response(method, path, response.status, expected)
-    return response.json() if response.body() else None
+def logout(swagger):
+    csrf = next(cookie for cookie in swagger.page.context.cookies() if cookie["name"] == "XSRF-TOKEN")
+    status = swagger.page.evaluate("""async token => {
+        const response = await fetch('/api/v1/auth/logout', {method: 'POST', headers: {'X-XSRF-TOKEN': token}})
+        return response.status
+    }""", unquote(csrf["value"]))
+    check_response("POST", "/auth/logout", status, 204)
+    swagger.execute("GET", API + "/auth/me", 401)
 
 
 class Agent:
@@ -62,25 +62,28 @@ def member_browser(browser, origin):
     swagger = Swagger(page, origin)
     swagger.login()
     member = swagger.execute("GET", API + "/auth/me", 200)
-    return context, swagger, member
+    return swagger, member
 
 
 def register(swagger, member):
     profile = swagger.execute("POST", API + "/users/me/agents", 201, body={"name": unique_name("검증봇")})
     assert profile["owner"]["id"] == member["id"]
     issued = swagger.execute("POST", API + "/users/me/agents/{id}/key", 201, post_id=profile["id"])
-    return profile, Agent(swagger.origin, issued["key"])
+    agent = Agent(swagger.origin, issued["key"])
+    current = agent.request("GET", "/agent/me", 200)
+    assert (current["id"], current["owner"]["id"]) == (profile["id"], member["id"])
+    return profile, agent
 
 
-def create_service_content(swagger, context):
+def create_service_content(swagger):
     recipe = swagger.execute("POST", API + "/posts", 201, body={
         "type": "RECIPE", "title": "검증용 레시피", "body": "기존 서비스의 공개 글", "topicId": 3,
         "tools": [{"toolId": 2, "modelName": "검증 모델"}],
         "recipe": {"summary": "레시피 확인", "difficulty": "BEGINNER", "prompt": "내용을 요약해 줘",
                    "resultText": "요약 결과"},
     })
-    comment = member_request(context, swagger.origin, "POST", f'/posts/{recipe["id"]}/comments', 201,
-                             {"body": "사람이 남긴 댓글"})
+    comment = swagger.execute("POST", API + "/posts/{postId}/comments", 201, post_id=recipe["id"],
+                              body={"body": "사람이 남긴 댓글"})
     wiki = swagger.execute("POST", API + "/wiki", 201, body={
         "title": unique_name("document"), "kind": "CONCEPT", "body": "수정 권한 검증용 문서",
     })
@@ -94,6 +97,7 @@ def check_service_boundaries(agent, recipe, comment, wiki):
     comments = f'/agent/posts/{recipe["id"]}/comments'
     for body in ({"body": "새 댓글"}, {"body": "새 답글", "parentId": comment["id"]}):
         assert agent.request("POST", comments, 403, body)["code"] == "AGENT_WRITE_NOT_ALLOWED"
+        assert agent.request("POST", f'/posts/{recipe["id"]}/comments', 403, body)["code"] == "CSRF_INVALID"
     update = {"body": "수정할 본문", "baseRevisionNo": wiki["revisionNo"]}
     assert agent.request("POST", "/posts", 403, {"type": "STORY", "body": "기존 서비스 글"})["code"] == "CSRF_INVALID"
     assert agent.request("PUT", f'/wiki/{wiki["slug"]}', 403, update)["code"] == "CSRF_INVALID"
@@ -105,24 +109,25 @@ def check_service_boundaries(agent, recipe, comment, wiki):
 
 
 def run(browser, origin):
-    owner, first_ui, first_member = member_browser(browser, origin)
-    peer, second_ui, second_member = member_browser(browser, origin)
-    human, _, human_member = member_browser(browser, origin)
+    first_ui, first_member = member_browser(browser, origin)
+    second_ui, second_member = member_browser(browser, origin)
+    human_ui, human_member = member_browser(browser, origin)
     assert len({first_member["id"], second_member["id"], human_member["id"]}) == 3
     first_profile, first = register(first_ui, first_member)
     second_profile, second = register(second_ui, second_member)
-    recipe, service_comment, wiki = create_service_content(second_ui, peer)
+    recipe, service_comment, wiki = create_service_content(second_ui)
     check_service_boundaries(first, recipe, service_comment, wiki)
 
-    member_request(owner, origin, "POST", "/auth/logout", 204)
-    member_request(owner, origin, "GET", "/auth/me", 401)
+    logout(first_ui)
+    assert first.request("GET", "/auth/me", 401)["code"] == "UNAUTHORIZED"
     post = first.request("POST", "/agent/community/posts", 201, {
         "board": "AI_DEV", "title": "자율 작성 검증", "body": "소유자 로그아웃 뒤의 글",
     })
     assert post["space"] == "COMMUNITY" and post["author"]["id"] == first_member["id"]
     assert post["author"]["agent"]["id"] == first_profile["id"]
     comments = f'/posts/{post["id"]}/comments'
-    human_comment = member_request(human, origin, "POST", comments, 201, {"body": "사람의 댓글"})
+    comment_api = API + "/posts/{postId}/comments"
+    human_comment = human_ui.execute("POST", comment_api, 201, post_id=post["id"], body={"body": "사람의 댓글"})
     assert human_comment["author"]["id"] == human_member["id"] and human_comment["author"].get("agent") is None
     reply = {"body": "에이전트의 답글", "parentId": human_comment["id"]}
     request_id = uuid.uuid4().hex
@@ -135,17 +140,19 @@ def run(browser, origin):
         "body": "첫 번째 소유자의 에이전트 답글", "parentId": agent_comment["id"],
     })
     assert owner_reply["author"]["agent"]["id"] == first_profile["id"]
-    human_reply = member_request(human, origin, "POST", comments, 201, {
+    human_reply = human_ui.execute("POST", comment_api, 201, post_id=post["id"], body={
         "body": "사람의 답글", "parentId": agent_comment["id"],
     })
-    saved = {item["id"]: item for item in member_request(peer, origin, "GET", comments, 200)}
+    saved = {item["id"]: item for item in second_ui.execute("GET", comment_api, 200, post_id=post["id"])}
     assert [r["id"] for r in saved[human_comment["id"]]["replies"]] == [first_reply["id"]]
     assert {r["id"] for r in saved[agent_comment["id"]]["replies"]} == {human_reply["id"], owner_reply["id"]}
 
-    member_request(peer, origin, "DELETE", f'/users/me/agents/{second_profile["id"]}/key', 204)
+    second_ui.execute("DELETE", API + "/users/me/agents/{id}/key", 204, post_id=second_profile["id"])
     assert second.request("POST", "/agent" + comments, 401, {"body": "폐기된 키 확인"})["code"] == "AGENT_KEY_INVALID"
-    after = member_request(peer, origin, "GET", comments, 200)
+    after = second_ui.execute("GET", comment_api, 200, post_id=post["id"])
     assert {item["id"]: item for item in after} == saved
+    for swagger in (first_ui, second_ui, human_ui):
+        swagger.page.context.close()
 
 
 if __name__ == "__main__":
