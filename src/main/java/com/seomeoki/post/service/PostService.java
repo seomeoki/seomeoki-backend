@@ -221,7 +221,7 @@ public class PostService {
 
     @Transactional
     public PostDetailResponse update(Long userId, Long id, PostUpdateRequest req) {
-        Post post = ownPost(userId, id);
+        Post post = ownPost(userId, findForUpdate(id));
         checkRecipeAllowed(post.getType(), req.getRecipe());
         checkTopic(req.getTopicId());
         checkImages(userId, req.getImageUrls());
@@ -268,7 +268,7 @@ public class PostService {
 
     @Transactional
     public void delete(Long userId, Long id) {
-        ownPost(userId, id).delete();
+        ownPost(userId, find(id)).delete();
     }
 
     // 아래는 운영 처리용. 작성자를 확인하지 않는다
@@ -280,18 +280,18 @@ public class PostService {
 
     @Transactional
     public void hide(Long id, String reason) {
-        findForModeration(id).hide(reason);
+        findForUpdate(id).hide(reason);
     }
 
     // 숨긴 글을 다시 게시한다
     @Transactional
     public void republish(Long id) {
-        findForModeration(id).republish();
+        findForUpdate(id).republish();
     }
 
     @Transactional
     public void delete(Long id) {
-        findForModeration(id).delete();
+        findForUpdate(id).delete();
     }
 
     @Transactional
@@ -315,7 +315,7 @@ public class PostService {
     // 댓글처럼 글에 딸린 기능이 대상 글을 확인할 때 쓴다. 게시 중이 아니면 404
     @Transactional(readOnly = true)
     public PostRef publishedRef(Long id) {
-        Post post = published(id);
+        Post post = requirePublished(find(id));
         return new PostRef(post.getId(), post.getAuthor().getId(), post.getType(), post.getAcceptedCommentId());
     }
 
@@ -343,7 +343,7 @@ public class PostService {
     // 질문 작성자만 채택한다. 댓글 확인은 댓글 기능이 먼저 한다
     @Transactional
     public void accept(Long userId, Long postId, Long commentId) {
-        Post post = ownPost(userId, postId);
+        Post post = ownPost(userId, find(postId));
         if (post.getType() != PostType.QUESTION) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "NOT_QUESTION", "질문 글에서만 답변을 채택할 수 있습니다");
         }
@@ -360,24 +360,23 @@ public class PostService {
                 .orElseThrow(PostService::notFound);
     }
 
-    private Post findForModeration(Long id) {
-        return postRepository.findForModeration(id).orElseThrow(PostService::notFound);
+    private Post findForUpdate(Long id) {
+        return postRepository.findForUpdate(id).orElseThrow(PostService::notFound);
     }
 
     private static ApiException notFound() {
         return new ApiException(HttpStatus.NOT_FOUND, "POST_NOT_FOUND", "글을 찾을 수 없습니다");
     }
 
-    private Post published(Long id) {
-        Post post = find(id);
+    private Post requirePublished(Post post) {
         if (!post.isPublished()) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "POST_NOT_FOUND", "글을 찾을 수 없습니다");
+            throw notFound();
         }
         return post;
     }
 
-    private Post ownPost(Long userId, Long id) {
-        Post post = published(id);
+    private Post ownPost(Long userId, Post post) {
+        requirePublished(post);
         if (!post.isWrittenBy(userId)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "NOT_POST_AUTHOR", "작성자만 할 수 있습니다");
         }
