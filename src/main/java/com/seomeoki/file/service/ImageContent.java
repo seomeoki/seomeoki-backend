@@ -4,6 +4,7 @@ import com.seomeoki.common.ApiException;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
@@ -19,6 +20,10 @@ final class ImageContent {
     private ImageContent() {}
 
     static void validate(byte[] data, String extension) {
+        validate(data, extension, MAX_FRAME_PIXELS, MAX_TOTAL_PIXELS);
+    }
+
+    static void validate(byte[] data, String extension, long frameLimit, long totalLimit) {
         try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(data))) {
             var readers = ImageIO.getImageReaders(input);
             if (!readers.hasNext()) {
@@ -33,6 +38,10 @@ final class ImageContent {
                 if (extension.equals("png")) {
                     requireStaticPng(data);
                 }
+                long canvas = canvasPixels(data, extension);
+                if (canvas > frameLimit) {
+                    throw invalid();
+                }
                 reader.setInput(input, false, true);
                 int frames = reader.getNumImages(true);
                 if (frames < 1 || frames > MAX_FRAMES) {
@@ -41,8 +50,8 @@ final class ImageContent {
                 long total = 0;
                 for (int i = 0; i < frames; i++) {
                     long pixels = (long) reader.getWidth(i) * reader.getHeight(i);
-                    total += pixels;
-                    if (pixels < 1 || pixels > MAX_FRAME_PIXELS || total > MAX_TOTAL_PIXELS) {
+                    total += Math.max(pixels, canvas);
+                    if (pixels < 1 || pixels > frameLimit || total > totalLimit) {
                         throw invalid();
                     }
                     reader.read(i).flush();
@@ -55,6 +64,22 @@ final class ImageContent {
         } catch (IOException | RuntimeException e) {
             throw invalid();
         }
+    }
+
+    private static long canvasPixels(byte[] data, String format) {
+        ByteBuffer bytes = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+        if (format.equals("gif")) {
+            long width = Short.toUnsignedInt(bytes.getShort(6));
+            long height = Short.toUnsignedInt(bytes.getShort(8));
+            return width * height;
+        }
+        if (format.equals("webp") && data.length >= 30
+                && new String(data, 12, 4, StandardCharsets.US_ASCII).equals("VP8X")) {
+            long width = 1L + (bytes.getInt(24) & 0xffffff);
+            long height = 1L + ((bytes.getInt(26) >>> 8) & 0xffffff);
+            return width * height;
+        }
+        return 0;
     }
 
     // 기본 PNG 디코더가 읽지 않는 애니메이션 프레임은 공개하지 않는다

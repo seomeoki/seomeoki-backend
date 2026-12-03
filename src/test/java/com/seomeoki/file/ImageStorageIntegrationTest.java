@@ -38,7 +38,7 @@ class ImageStorageIntegrationTest extends IntegrationTest {
     @Container
     static final GenericContainer<?> storage = new GenericContainer<>("chrislusf/seaweedfs:4.56")
             .withCopyToContainer(Transferable.of(POLICY), "/tmp/image-iam.json")
-            .withCommand("server", "-s3", "-s3.port=8333", "-s3.config=/tmp/image-iam.json")
+            .withCommand("server", "-dir=/data", "-master.volumeSizeLimitMB=256", "-volume.max=8", "-s3", "-s3.port=8333", "-s3.config=/tmp/image-iam.json")
             .withExposedPorts(8333)
             .waitingFor(Wait.forListeningPort());
 

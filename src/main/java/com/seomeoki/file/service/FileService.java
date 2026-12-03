@@ -90,7 +90,10 @@ public class FileService {
             ImageContent.validate(data, ext);
             String key = "images/" + owner + "/" + id + "." + ext;
             storage.putObject(PutObjectRequest.builder().bucket(props.bucket()).key(key)
-                    .contentType(type).ifNoneMatch("*").build(), RequestBody.fromBytes(data));
+                    .contentType(type).ifNoneMatch("*")
+                    .overrideConfiguration(c -> c.apiCallAttemptTimeout(Duration.ofSeconds(15))
+                            .apiCallTimeout(Duration.ofSeconds(45)))
+                    .build(), RequestBody.fromBytes(data));
         } catch (IOException e) {
             throw ImageContent.invalid();
         } catch (SdkException e) {
