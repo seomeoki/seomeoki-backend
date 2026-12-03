@@ -11,6 +11,8 @@ public interface WikiDocumentRepository extends JpaRepository<WikiDocument, Long
 
     Optional<WikiDocument> findBySlug(String slug);
 
+    Optional<WikiDocument> findByTitleIgnoreCase(String title);
+
     boolean existsBySlug(String slug);
 
     // 동시에 들어온 편집이 같은 판 번호를 쓰지 않도록 문서 행을 잠근다

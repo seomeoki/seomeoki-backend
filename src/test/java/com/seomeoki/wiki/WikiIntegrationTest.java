@@ -68,7 +68,26 @@ class WikiIntegrationTest extends IntegrationTest {
 
         create(editor, title.toUpperCase(), "중복")
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("WIKI_SLUG_TAKEN"));
+                .andExpect(jsonPath("$.code").value("WIKI_SLUG_TAKEN"))
+                .andExpect(jsonPath("$.slug").value(slug));
+    }
+
+    @Test
+    void reservedNamesUseFreeAddressesAndDuplicatesReturnTheExistingSlug() throws Exception {
+        Long editor = newUser(UserRole.MEMBER);
+        create(editor, "New-1", "기존 주소").andExpect(status().isCreated());
+        create(editor, "New", "새 문서 제목").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.slug").value("new-2"));
+        create(editor, "NEW", "중복 제목").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("WIKI_SLUG_TAKEN"))
+                .andExpect(jsonPath("$.slug").value("new-2"));
+        create(editor, "Recent", "최근 문서 제목").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.slug").value("recent-1"));
+        mvc.perform(get("/api/v1/wiki/new-1")).andExpect(jsonPath("$.body").value("기존 주소"));
+        mvc.perform(get("/api/v1/wiki/new-2")).andExpect(jsonPath("$.title").value("New"));
+        mvc.perform(get("/api/v1/wiki/recent-1")).andExpect(jsonPath("$.title").value("Recent"));
+        mvc.perform(get("/api/v1/wiki/recent")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isArray());
     }
 
     @Test
