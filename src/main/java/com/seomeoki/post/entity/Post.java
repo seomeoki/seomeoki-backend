@@ -65,6 +65,8 @@ public class Post {
 
     private String hiddenReason;
 
+    private Instant hiddenAt;
+
     private Long acceptedCommentId;
 
     @ManyToOne(fetch = FetchType.LAZY)
@@ -165,6 +167,9 @@ public class Post {
     // 운영자가 숨길 때 사유를 남긴다. 다시 게시하면 사유를 지운다
     public void hide(String reason) {
         requireNotDeleted();
+        if (status != PostStatus.HIDDEN) {
+            hiddenAt = Instant.now();
+        }
         this.status = PostStatus.HIDDEN;
         this.hiddenReason = reason;
     }
@@ -176,6 +181,7 @@ public class Post {
         }
         this.status = PostStatus.PUBLISHED;
         this.hiddenReason = null;
+        this.hiddenAt = null;
     }
 
     private void requireNotDeleted() {

@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jayway.jsonpath.JsonPath;
 import com.seomeoki.IntegrationTest;
 import com.seomeoki.auth.LoginUser;
 import com.seomeoki.common.ApiException;
@@ -18,6 +19,7 @@ import com.seomeoki.user.entity.User;
 import com.seomeoki.user.entity.UserRole;
 import com.seomeoki.user.repository.UserRepository;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -136,6 +138,44 @@ class ReportIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void commentReportLinksUseTheCurrentParentAddress() throws Exception {
+        Long admin = newUser(UserRole.ADMIN);
+        Long author = newUser(UserRole.MEMBER);
+        Long reporter = newUser(UserRole.MEMBER);
+        Long post = newPost(author);
+        String slug = "wiki-" + UUID.randomUUID().toString().substring(0, 8);
+        Long wiki = jdbc.queryForObject("insert into wiki_documents (slug, title, kind) values (?, ?, 'TERM') returning id",
+                Long.class, slug, slug);
+        Long postComment = reportedComment(author, reporter, "POST", post);
+        Long wikiComment = reportedComment(author, reporter, "WIKI", wiki);
+        String list = "/api/v1/admin/reports";
+        String initial = mvc.perform(get(list).with(login(admin)).param("size", "50"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(commentPath(initial, postComment)).isEqualTo("/posts/" + post + "#comment-" + postComment);
+        assertThat(commentPath(initial, wikiComment)).isEqualTo("/wiki/" + slug + "#comment-" + wikiComment);
+        jdbc.update("update posts set status = 'DELETED' where id = ?", post);
+        jdbc.update("update wiki_documents set slug = ? where id = ?", slug + "-1", wiki);
+        String json = mvc.perform(get(list).with(login(admin)).param("size", "50"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(commentPath(json, postComment)).isNull();
+        assertThat(commentPath(json, wikiComment)).isEqualTo("/wiki/" + slug + "-1#comment-" + wikiComment);
+    }
+
+    private static String commentPath(String json, long commentId) {
+        List<Map<String, Object>> items = JsonPath.read(json, "$.items");
+        Map<String, Object> report = items.stream().filter(item -> "COMMENT".equals(item.get("targetType"))
+                && ((Number) item.get("targetId")).longValue() == commentId).findFirst().orElseThrow();
+        return (String) report.get("targetPath");
+    }
+
+    private Long reportedComment(Long author, Long reporter, String type, Long target) throws Exception {
+        Long id = jdbc.queryForObject("insert into comments (target_type, target_id, author_id, body, status)"
+                + " values (?, ?, ?, '검토 댓글', 'PUBLISHED') returning id", Long.class, type, target, author);
+        report(reporter, "COMMENT", id, "ABUSE").andExpect(status().isCreated());
+        return id;
+    }
+
+    @Test
     void hideReportedCommentAndNotifyCommenter() throws Exception {
         Long postAuthor = newUser(UserRole.MEMBER);
         Long commenter = newUser(UserRole.MEMBER);
@@ -185,6 +225,48 @@ class ReportIntegrationTest extends IntegrationTest {
         // 제한된 회원도 조치 알림을 읽음 처리할 수 있다
         mvc.perform(post("/api/v1/notifications/read").with(login(author)).with(csrf()))
                 .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void currentModerationListsIncludeDirectActionsAndRemoveResolvedItems() throws Exception {
+        Long admin = newUser(UserRole.ADMIN);
+        Long member = newUser(UserRole.MEMBER);
+        Long older = newPost(member);
+        Long latest = newPost(member);
+        String posts = "/api/v1/admin/posts/hidden";
+        String users = "/api/v1/admin/users/restricted";
+        for (String path : List.of(posts, users)) {
+            mvc.perform(get(path)).andExpect(status().isUnauthorized());
+            mvc.perform(get(path).with(login(member))).andExpect(status().isForbidden());
+            mvc.perform(get(path).with(login(admin)).param("cursor", "1"))
+                    .andExpect(jsonPath("$.items").isEmpty());
+        }
+        jdbc.update("update posts set status = 'HIDDEN' where id = ?", older);
+        adminPatch(admin, "/posts/" + latest, "{\"status\":\"HIDDEN\",\"reason\":\"검토\"}")
+                .andExpect(status().isNoContent());
+        mvc.perform(get(posts).with(login(admin)).param("size", "1"))
+                .andExpect(jsonPath("$.items[0].id").value(latest))
+                .andExpect(jsonPath("$.items[0].hiddenReason").value("검토"))
+                .andExpect(jsonPath("$.items[0].hiddenAt").isString())
+                .andExpect(jsonPath("$.nextCursor").value(latest.toString()));
+        mvc.perform(get(posts).with(login(admin)).param("cursor", latest.toString()).param("size", "1"))
+                .andExpect(jsonPath("$.items[0].id").value(older))
+                .andExpect(jsonPath("$.items[0].hiddenAt").doesNotExist());
+        adminPatch(admin, "/posts/" + latest, "{\"status\":\"PUBLISHED\"}").andExpect(status().isNoContent());
+        adminPatch(admin, "/posts/" + older, "{\"status\":\"DELETED\"}").andExpect(status().isNoContent());
+        mvc.perform(get(posts).with(login(admin)))
+                .andExpect(jsonPath("$.items[?(@.id == " + latest + ")]").isEmpty())
+                .andExpect(jsonPath("$.items[?(@.id == " + older + ")]").isEmpty());
+
+        adminPatch(admin, "/users/" + member, "{\"restricted\":true,\"reason\":\"확인\"}")
+                .andExpect(status().isNoContent());
+        mvc.perform(get(users).with(login(admin)).param("size", "1"))
+                .andExpect(jsonPath("$.items[0].id").value(member))
+                .andExpect(jsonPath("$.items[0].restrictedReason").value("확인"))
+                .andExpect(jsonPath("$.items[0].restrictedAt").isString());
+        adminPatch(admin, "/users/" + member, "{\"restricted\":false}").andExpect(status().isNoContent());
+        mvc.perform(get(users).with(login(admin)))
+                .andExpect(jsonPath("$.items[?(@.id == " + member + ")]").isEmpty());
     }
 
     @Test
