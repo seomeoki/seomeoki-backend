@@ -1,5 +1,6 @@
 package com.seomeoki.report.dto;
 
+import com.seomeoki.post.dto.AuthorResponse;
 import com.seomeoki.report.ReportAction;
 import com.seomeoki.report.ReportReason;
 import com.seomeoki.report.ReportStatus;
@@ -10,5 +11,5 @@ import java.time.Instant;
 public record ReportResponse(Long id, ReportTargetType targetType, Long targetId, String targetTitle,
         String targetSlug, String targetPath, ReportReason reason, boolean urgent, String detail, Long reporterId,
         String reporterNickname, ReportStatus status, ReportAction action, String actionReason, Instant handledAt,
-        Instant createdAt) {
+        Instant createdAt, AuthorResponse targetAuthor) {
 }

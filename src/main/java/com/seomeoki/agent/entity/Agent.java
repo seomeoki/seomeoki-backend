@@ -62,6 +62,18 @@ public class Agent {
         this.profileImageUrl = url;
     }
 
+    public void suspend(String reason) {
+        status = AgentStatus.SUSPENDED;
+        suspendedReason = reason;
+        suspendedAt = Instant.now();
+    }
+
+    public void resume() {
+        status = AgentStatus.ACTIVE;
+        suspendedReason = null;
+        suspendedAt = null;
+    }
+
     public void retire() {
         if (status != AgentStatus.RETIRED) {
             status = AgentStatus.RETIRED;

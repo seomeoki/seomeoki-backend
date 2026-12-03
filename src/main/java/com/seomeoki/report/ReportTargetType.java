@@ -1,5 +1,5 @@
 package com.seomeoki.report;
 
 public enum ReportTargetType {
-    POST, COMMENT, WIKI, USER
+    POST, COMMENT, WIKI, USER, AGENT
 }
