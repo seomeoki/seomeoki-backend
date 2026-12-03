@@ -290,6 +290,38 @@ class WikiIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void relatedWikiListsOnlyDocumentsThatUseThePublishedPost() throws Exception {
+        Long editor = newUser(UserRole.MEMBER);
+        Long source = newPost(editor, "QUESTION", "PUBLISHED");
+        Long otherPost = newPost(editor, "RECIPE", "PUBLISHED");
+        Long unlinked = newPost(editor, "QUESTION", "PUBLISHED");
+        String first = slug(create(editor, "근거 첫 " + unique(), "본문"));
+        String second = slug(create(editor, "근거 둘 " + unique(), "본문"));
+        String other = slug(create(editor, "다른 근거 " + unique(), "본문"));
+        wikiService.addSource(false, first, source);
+        wikiService.addSource(false, second, source);
+        wikiService.addSource(false, other, otherPost);
+        edit(editor, first, "수정 본문", 1).andExpect(status().isOk());
+
+        String url = "/api/v1/posts/{id}/wiki";
+        mvc.perform(get(url, source)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").isNumber())
+                .andExpect(jsonPath("$[0].slug").value(first))
+                .andExpect(jsonPath("$[0].title").isString())
+                .andExpect(jsonPath("$[0].kind").value("TOOL"))
+                .andExpect(jsonPath("$[0].revisionNo").value(2))
+                .andExpect(jsonPath("$[0].updatedAt").isString())
+                .andExpect(jsonPath("$[1].slug").value(second));
+        mvc.perform(get(url, unlinked)).andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        mvc.perform(get(url, Long.MAX_VALUE)).andExpect(status().isNotFound());
+        for (String state : List.of("HIDDEN", "DELETED")) {
+            jdbc.update("update posts set status = ? where id = ?", state, source);
+            mvc.perform(get(url, source)).andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
     void missingDocumentIs404() throws Exception {
         mvc.perform(get("/api/v1/wiki/없는-문서-" + unique()))
                 .andExpect(status().isNotFound())
@@ -324,7 +356,7 @@ class WikiIntegrationTest extends IntegrationTest {
     }
 
     private Long newUser(UserRole role) {
-        User user = User.newMember();
+        User user = onboardedMember();
         user.changeRole(role);
         return userRepository.save(user).getId();
     }

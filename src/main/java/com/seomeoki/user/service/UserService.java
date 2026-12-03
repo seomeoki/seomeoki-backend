@@ -143,7 +143,7 @@ public class UserService {
     public boolean isAdmin(Long userId) {
         // 제한된 운영자는 운영자로 보지 않는다
         return userRepository.findById(userId)
-                .map(u -> u.getRole() == UserRole.ADMIN && u.getStatus() == UserStatus.ACTIVE).orElse(false);
+                .map(User::hasAdminAccess).orElse(false);
     }
 
     // 운영 계정 제한. 운영자는 제한할 수 없다
