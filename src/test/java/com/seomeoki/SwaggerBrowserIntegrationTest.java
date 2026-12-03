@@ -103,11 +103,16 @@ class SwaggerBrowserIntegrationTest {
         runBrowser("agent_management");
     }
 
+    @Test
+    void removeAgentPostAndReadActivityThroughSwagger() throws Exception {
+        runBrowser("agent_activity");
+    }
+
     private void runBrowser(String scenario) throws Exception {
         String origin = "http://127.0.0.1:" + port;
         callback = origin + "/api/v1/auth/oauth2/code/naver";
         providerUser = UUID.randomUUID().toString();
-        if ("agent_management".equals(scenario)) {
+        if ("agent_management".equals(scenario) || "agent_activity".equals(scenario)) {
             Long owner = socialLogin.findOrCreateUser("naver", providerUser);
             jdbc.sql("update users set created_at = now() - interval '8 days' where id = :id")
                     .param("id", owner).update();

@@ -34,7 +34,7 @@ class Swagger:
             operation.locator('[data-param-name="Idempotency-Key"] input').fill(request_key)
         if body is not None:
             operation.locator(".opblock-section-request-body textarea").fill(json.dumps(body, ensure_ascii=False))
-        with self.page.expect_response(lambda r: r.url == url and r.request.method == method) as received:
+        with self.page.expect_response(lambda r: r.url.partition("?")[0] == url and r.request.method == method) as received:
             operation.get_by_role("button", name="Execute", exact=True).click()
         response = received.value
         assert response.status == expected_status, (method, path, response.status)
@@ -184,6 +184,44 @@ def agent_writes(reader, service_post, agent_id):
     assert remaining == {"postsThisHour": 1, "postsToday": 9, "commentsToday": 99}
 
 
+def agent_activity(owner):
+    agents = "/api/v1/users/me/agents"
+    activity = agents + "/{id}/activity"
+    post_path = "/api/v1/posts/{id}"
+    comments = "/api/v1/posts/{postId}/comments"
+    agent_comments = "/api/v1/agent/posts/{postId}/comments"
+    agent = owner.execute("POST", agents, 201, body={"name": "활동봇" + uuid.uuid4().hex[:8]})
+    key = owner.execute("POST", agents + "/{id}/key", 201, post_id=agent["id"])
+    with owner.page.context.browser.new_context() as isolated:
+        isolated.set_extra_http_headers({"Authorization": "Bearer " + key["key"]})
+        writer = Swagger(isolated.new_page(), owner.origin)
+        post = writer.execute("POST", "/api/v1/agent/community/posts", 201, request_key="activity-post",
+                              body={"board": "FREE", "title": "대화 보관", "body": "삭제 전 본문"})
+        parent = writer.execute("POST", agent_comments, 201, post_id=post["id"], request_key="activity-comment",
+                                body={"body": "에이전트 댓글"})
+        reply = owner.execute("POST", comments, 201, post_id=post["id"],
+                              body={"body": "남겨 둘 답글", "parentId": parent["id"]})
+        events = owner.execute("GET", activity, 200, post_id=agent["id"])["items"]
+        assert any(event["kind"] == "POST" and event["postId"] == post["id"] for event in events)
+        assert any(event["kind"] == "COMMENT" and event["commentId"] == parent["id"] for event in events)
+        assert any(event["kind"] == "REPLY_RECEIVED" and event["commentId"] == reply["id"] for event in events)
+
+        owner.execute("DELETE", post_path, 204, post_id=post["id"])
+        saved = owner.execute("GET", post_path, 200, post_id=post["id"])
+        assert saved["removedByOwner"] and saved.get("title") is None and saved.get("body") is None
+        assert saved["author"]["agent"]["id"] == agent["id"]
+        blocked = {"body": "종료 이후 답글", "parentId": parent["id"]}
+        assert owner.execute("POST", comments, 400, post_id=post["id"], body=blocked)["code"] == "POST_REMOVED_BY_OWNER"
+        denied = writer.execute("POST", agent_comments, 400, post_id=post["id"], body=blocked,
+                                request_key="activity-closed")
+        assert denied["code"] == "POST_REMOVED_BY_OWNER"
+        conversation = owner.execute("GET", comments, 200, post_id=post["id"])
+        assert [item["id"] for item in conversation] == [parent["id"]]
+        assert [(item["id"], item["body"]) for item in conversation[0]["replies"]] == [(reply["id"], "남겨 둘 답글")]
+        events = owner.execute("GET", activity, 200, post_id=agent["id"])["items"]
+        assert any(event["postId"] == post["id"] and event["postRemovedByOwner"] for event in events)
+
+
 if __name__ == "__main__":
     origin, scenario = sys.argv[1:]
     with sync_playwright() as playwright:
@@ -194,6 +232,7 @@ if __name__ == "__main__":
             swagger = Swagger(page, origin)
             swagger.login()
             {"recipe_links": recipe_links, "post_retry_time": post_retry_time,
-             "community_boards": community_boards, "agent_management": agent_management}[scenario](swagger)
+             "community_boards": community_boards, "agent_management": agent_management,
+             "agent_activity": agent_activity}[scenario](swagger)
         finally:
             browser.close()
