@@ -40,9 +40,20 @@ public class WikiQueryRepository {
                 .param("kind", kind == null ? null : kind.name())
                 .param("cursor", cursor)
                 .param("limit", limit)
-                .query((rs, i) -> new WikiSummaryResponse(rs.getLong("id"), rs.getString("slug"),
-                        rs.getString("title"), WikiKind.valueOf(rs.getString("kind")),
-                        rs.getInt("current_revision_no"), rs.getTimestamp("updated_at").toInstant()))
+                .query(WikiQueryRepository::summary)
+                .list();
+    }
+
+    public List<WikiSummaryResponse> findBySourcePost(Long postId) {
+        return jdbc.sql("""
+                        select d.id, d.slug, d.title, d.kind, d.current_revision_no, d.updated_at
+                        from wiki_sources s join wiki_documents d on d.id = s.document_id
+                        join posts p on p.id = s.post_id
+                        where p.id = :postId and p.status = 'PUBLISHED'
+                        order by d.updated_at desc, d.id desc
+                        """)
+                .param("postId", postId)
+                .query(WikiQueryRepository::summary)
                 .list();
     }
 
@@ -56,9 +67,7 @@ public class WikiQueryRepository {
                         """)
                 .param("topic", topicId)
                 .param("limit", limit)
-                .query((rs, i) -> new WikiSummaryResponse(rs.getLong("id"), rs.getString("slug"),
-                        rs.getString("title"), WikiKind.valueOf(rs.getString("kind")),
-                        rs.getInt("current_revision_no"), rs.getTimestamp("updated_at").toInstant()))
+                .query(WikiQueryRepository::summary)
                 .list();
     }
 
@@ -127,6 +136,12 @@ public class WikiQueryRepository {
                 .param("doc", documentId)
                 .param("post", postId)
                 .update();
+    }
+
+    private static WikiSummaryResponse summary(ResultSet rs, int i) throws SQLException {
+        return new WikiSummaryResponse(rs.getLong("id"), rs.getString("slug"), rs.getString("title"),
+                WikiKind.valueOf(rs.getString("kind")), rs.getInt("current_revision_no"),
+                rs.getTimestamp("updated_at").toInstant());
     }
 
     private static RevisionResponse revision(ResultSet rs, int i) throws SQLException {

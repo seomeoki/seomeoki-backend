@@ -1,10 +1,14 @@
 package com.seomeoki.taxonomy.controller;
 
+import com.seomeoki.common.CursorPage;
 import com.seomeoki.taxonomy.dto.AdminTaxonomyItem;
 import com.seomeoki.taxonomy.dto.TaxonomyCreateRequest;
 import com.seomeoki.taxonomy.dto.TaxonomyUpdateRequest;
+import com.seomeoki.taxonomy.dto.ToolRequestResponse;
 import com.seomeoki.taxonomy.service.TaxonomyService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -13,6 +17,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -46,6 +51,12 @@ public class AdminTaxonomyController {
     @GetMapping("/tools")
     public List<AdminTaxonomyItem> tools() {
         return taxonomyService.allTools();
+    }
+
+    @GetMapping("/tool-requests")
+    public CursorPage<ToolRequestResponse> toolRequests(@RequestParam(required = false) Long cursor,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
+        return taxonomyService.toolRequests(cursor, size);
     }
 
     @PostMapping("/tools")

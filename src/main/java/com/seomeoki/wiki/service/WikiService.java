@@ -134,6 +134,11 @@ public class WikiService {
         queryRepository.removeSource(writable(find(slug), admin).getId(), postId);
     }
 
+    @Transactional(readOnly = true)
+    public List<WikiSummaryResponse> bySourcePost(Long postId) {
+        return queryRepository.findBySourcePost(postId);
+    }
+
     // 주제별 공간의 관련 위키 문서. 위키에는 주제가 없어 근거 글의 주제로 묶는다
     @Transactional(readOnly = true)
     public List<WikiSummaryResponse> recentByTopic(Long topicId, int limit) {
