@@ -86,6 +86,29 @@ class PopularFeedTopicIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void recipeStageFiltersLatestAndPopularPages() throws Exception {
+        Long author = user();
+        String recipe = """
+                {"type":"RECIPE","title":"개발 레시피","topicId":7,"tools":[{"toolId":1,"modelName":"검증 모델"}],
+                 "recipe":{"summary":"개발 사례","difficulty":"BEGINNER","prompt":"검증","resultText":"결과","devStage":"%s"}}
+                """;
+        Long first = create(author, recipe.formatted("DEPLOY"));
+        Long second = create(author, recipe.formatted("DEPLOY"));
+        create(author, recipe.formatted("PLANNING"));
+        for (String sort : List.of("latest", "popular")) {
+            String page = mvc.perform(get("/api/v1/posts").param("devStage", "DEPLOY").param("topic", "development")
+                            .param("sort", sort).param("size", "1"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(second))
+                    .andReturn().getResponse().getContentAsString();
+            String cursor = JsonPath.read(page, "$.nextCursor");
+            mvc.perform(get("/api/v1/posts").param("devStage", "DEPLOY").param("topic", "development")
+                            .param("sort", sort).param("size", "1").param("cursor", cursor))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(first));
+        }
+        mvc.perform(get("/api/v1/posts").param("devStage", "unknown")).andExpect(status().isBadRequest());
+    }
+
+    @Test
     void followingFeedShowsOnlyFollowees() throws Exception {
         Long followee = user();
         Long stranger = user();

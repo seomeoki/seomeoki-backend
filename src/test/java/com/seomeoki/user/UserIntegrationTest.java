@@ -112,6 +112,33 @@ class UserIntegrationTest extends IntegrationTest {
                 .andExpect(status().isBadRequest());
     }
 
+    // 닉네임은 바꿀 수 있고 이전 주소는 새 주소로 잇지 않는다. 이전 닉네임은 다른 회원이 쓸 수 있다
+    @Test
+    void nicknameChangeDoesNotKeepOldAddress() throws Exception {
+        Long id = newUser();
+        String before = nickname();
+        String after = nickname();
+        onboard(id, before, "[1]", "[]").andExpect(status().isOk());
+
+        mvc.perform(patch("/api/v1/users/me").with(login(id)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"nickname\":\"" + after + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nickname").value(after));
+
+        mvc.perform(get("/api/v1/users/" + before))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
+        mvc.perform(get("/api/v1/users/" + after))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id));
+
+        onboard(newUser(), before, "[1]", "[]").andExpect(status().isOk());
+        mvc.perform(patch("/api/v1/users/me").with(login(id)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"nickname\":\"" + before + "\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("NICKNAME_TAKEN"));
+    }
+
     @Test
     void profileUpdateNeedsOnboarding() throws Exception {
         Long id = newUser();

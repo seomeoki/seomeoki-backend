@@ -78,7 +78,7 @@ public class PostService {
         checkTitle(req.type(), title);
         checkRecipeAllowed(req.type(), req.recipe());
         checkTopic(req.topicId());
-        checkImages(req.imageUrls());
+        checkImages(userId, req.imageUrls());
         checkResultExample(req.type(), body, req.imageUrls());
         checkQuestionTopic(req.type(), req.topicId());
         checkSecrets(title, body, req.recipe(), Boolean.TRUE.equals(req.confirm()));
@@ -136,7 +136,8 @@ public class PostService {
         Long toolId = q.tool() == null ? null : toolIdOf(q.tool());
         Limit limit = Limit.of(q.size() + 1);
         // 필터 없는 전체 피드에서는 고정 글을 첫 쪽 맨 위에 따로 두고 아래 목록에서 뺀다
-        boolean pinnedOnTop = !following && q.type() == null && topicId == null && toolId == null && !q.unanswered();
+        boolean pinnedOnTop = !following && q.type() == null && topicId == null && toolId == null
+                && q.devStage() == null && !q.unanswered();
         if ("popular".equals(q.sort())) {
             Integer score = null;
             Long id = null;
@@ -149,7 +150,7 @@ public class PostService {
                     throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CURSOR", "목록 위치가 올바르지 않습니다");
                 }
             }
-            List<Post> posts = postRepository.findPopular(PostStatus.PUBLISHED, q.type(), topicId, toolId, q.unanswered(),
+            List<Post> posts = postRepository.findPopular(PostStatus.PUBLISHED, q.type(), topicId, toolId, q.devStage(), q.unanswered(),
                     following, pinnedOnTop, authors, score, id, limit);
             Map<Long, Integer> scores = posts.stream()
                     .collect(Collectors.toMap(Post::getId, Post::getPopularityScore));
@@ -162,7 +163,7 @@ public class PostService {
         } catch (NumberFormatException e) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CURSOR", "목록 위치가 올바르지 않습니다");
         }
-        List<Post> posts = postRepository.findLatest(PostStatus.PUBLISHED, q.type(), topicId, toolId, q.unanswered(),
+        List<Post> posts = postRepository.findLatest(PostStatus.PUBLISHED, q.type(), topicId, toolId, q.devStage(), q.unanswered(),
                 following, pinnedOnTop, authors, cursor, limit);
         return withPinned(CursorPage.of(summarize(posts), q.size(), p -> String.valueOf(p.id())),
                 pinnedOnTop && q.cursor() == null);
@@ -222,7 +223,7 @@ public class PostService {
         Post post = ownPost(userId, id);
         checkRecipeAllowed(post.getType(), req.getRecipe());
         checkTopic(req.getTopicId());
-        checkImages(req.getImageUrls());
+        checkImages(userId, req.getImageUrls());
         checkSecrets(req.getTitle(), req.getBody(), req.getRecipe(), Boolean.TRUE.equals(req.getConfirm()));
         if (req.isTitleProvided()) {
             String title = blankToNull(req.getTitle());
@@ -454,8 +455,8 @@ public class PostService {
     }
 
     // 이미지는 업로드 주소로 우리 저장소에 올린 것만 받는다
-    private void checkImages(List<String> urls) {
-        if (urls != null && !urls.stream().allMatch(fileService::isStoredImage)) {
+    private void checkImages(Long userId, List<String> urls) {
+        if (urls != null && !urls.stream().distinct().allMatch(url -> fileService.ownsUploadedImage(userId, url))) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_IMAGE_URL", "업로드한 이미지만 넣을 수 있습니다");
         }
     }

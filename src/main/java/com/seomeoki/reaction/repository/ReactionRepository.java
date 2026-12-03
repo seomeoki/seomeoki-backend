@@ -46,9 +46,10 @@ public class ReactionRepository {
     // 저장한 순서의 역순. 저장 id를 커서로 쓴다
     public List<SavedRow> findSaves(Long userId, Long cursor, int limit) {
         return jdbc.sql("""
-                        select id, post_id from saves
-                        where user_id = :userId and (cast(:cursor as bigint) is null or id < :cursor)
-                        order by id desc limit :limit
+                        select s.id, s.post_id from saves s
+                        join posts p on p.id = s.post_id and p.status = 'PUBLISHED'
+                        where s.user_id = :userId and (cast(:cursor as bigint) is null or s.id < :cursor)
+                        order by s.id desc limit :limit
                         """)
                 .param("userId", userId).param("cursor", cursor).param("limit", limit)
                 .query((rs, i) -> new SavedRow(rs.getLong("id"), rs.getLong("post_id"))).list();

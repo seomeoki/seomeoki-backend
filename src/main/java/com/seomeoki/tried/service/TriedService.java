@@ -56,7 +56,7 @@ public class TriedService {
     @Transactional
     public TriedResponse create(Long userId, Long postId, TriedRequest req) {
         Long recipeAuthorId = recipeService.checkTriable(postId, userId);
-        validate(req);
+        validate(userId, req);
         Tried tried = triedRepository.save(new Tried(postId, userRepository.getReferenceById(userId), req.success(),
                 req.toolId(), req.note(), req.imageUrl()));
         refreshSummary(postId, req.success());
@@ -68,7 +68,7 @@ public class TriedService {
     @Transactional
     public TriedResponse update(Long userId, Long id, TriedRequest req) {
         Tried tried = own(userId, id);
-        validate(req);
+        validate(userId, req);
         boolean newSuccess = req.success() && !tried.isSuccess();
         tried.update(req.success(), req.toolId(), req.note(), req.imageUrl());
         triedRepository.flush();
@@ -98,8 +98,8 @@ public class TriedService {
         return tried;
     }
 
-    private void validate(TriedRequest req) {
-        if (req.imageUrl() != null && !fileService.isStoredImage(req.imageUrl())) {
+    private void validate(Long userId, TriedRequest req) {
+        if (req.imageUrl() != null && !fileService.ownsUploadedImage(userId, req.imageUrl())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_IMAGE_URL", "업로드한 이미지만 넣을 수 있습니다");
         }
         Map<String, String> fields = new HashMap<>();
