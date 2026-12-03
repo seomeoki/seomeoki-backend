@@ -1,0 +1,103 @@
+package com.seomeoki;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URLEncoder;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.web.util.UriComponentsBuilder;
+import org.springframework.web.util.UriUtils;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "server.address=127.0.0.1", "app.login-success-url=/swagger-ui/index.html", "app.rate-limit.per-minute.post=100"})
+@Import(TestcontainersConfiguration.class)
+@EnabledIfEnvironmentVariable(named = "SEOMEOKI_SWAGGER_PYTHON", matches = ".+")
+class SwaggerBrowserIntegrationTest {
+
+    @LocalServerPort
+    int port;
+
+    private static HttpServer provider;
+    private static volatile String callback;
+    private static volatile String providerUser;
+
+    @DynamicPropertySource
+    static void oauthProvider(DynamicPropertyRegistry properties) throws IOException {
+        provider = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        provider.createContext("/authorize", exchange -> {
+            try (exchange) {
+                var query = UriComponentsBuilder.fromUri(exchange.getRequestURI()).build().getQueryParams();
+                String redirect = UriUtils.decode(query.getFirst("redirect_uri"), UTF_8);
+                if (!redirect.equals(callback)) {
+                    exchange.sendResponseHeaders(400, -1);
+                    return;
+                }
+                String state = UriUtils.decode(query.getFirst("state"), UTF_8);
+                exchange.getResponseHeaders().set("Location", callback + "?code=test-code&state=" + URLEncoder.encode(state, UTF_8));
+                exchange.sendResponseHeaders(302, -1);
+            }
+        });
+        provider.createContext("/token", exchange -> json(exchange, """
+                {"access_token":"test-token","token_type":"bearer","expires_in":"3600"}
+                """));
+        provider.createContext("/me", exchange -> json(exchange, """
+                {"resultcode":"00","response":{"id":"%s","nickname":"테스트회원"}}
+                """.formatted(providerUser)));
+        provider.start();
+        String origin = "http://127.0.0.1:" + provider.getAddress().getPort();
+        String prefix = "spring.security.oauth2.client.provider.naver.";
+        properties.add(prefix + "authorization-uri", () -> origin + "/authorize");
+        properties.add(prefix + "token-uri", () -> origin + "/token");
+        properties.add(prefix + "user-info-uri", () -> origin + "/me");
+        properties.add("spring.security.oauth2.client.registration.naver.client-id", () -> "test-id");
+        properties.add("spring.security.oauth2.client.registration.naver.client-secret", () -> "test-secret");
+    }
+
+    @AfterAll
+    static void stopProvider() {
+        if (provider != null) {
+            provider.stop(0);
+        }
+    }
+
+    @Test
+    void recipeLinkLimitThroughSwagger() throws Exception {
+        runBrowser("recipe_links");
+    }
+
+    private void runBrowser(String scenario) throws Exception {
+        String origin = "http://127.0.0.1:" + port;
+        callback = origin + "/api/v1/auth/oauth2/code/naver";
+        providerUser = UUID.randomUUID().toString();
+        Process browser = new ProcessBuilder(System.getenv("SEOMEOKI_SWAGGER_PYTHON"), "src/test/browser/swagger.py",
+                origin, scenario).inheritIO().start();
+        try {
+            assertThat(browser.waitFor(3, TimeUnit.MINUTES)).as("Swagger UI 검증 시간").isTrue();
+            assertThat(browser.exitValue()).as("Swagger UI 검증 결과").isZero();
+        } finally {
+            browser.destroyForcibly();
+        }
+    }
+
+    private static void json(HttpExchange exchange, String value) throws IOException {
+        try (exchange) {
+            byte[] bytes = value.getBytes(UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+        }
+    }
+}

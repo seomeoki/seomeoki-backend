@@ -20,6 +20,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -42,6 +43,9 @@ class RecipeIntegrationTest extends IntegrationTest {
 
     @Autowired
     CopyEventRepository copyEventRepository;
+
+    @Autowired
+    JdbcTemplate jdbc;
 
     Long author;
     Long other;
@@ -74,6 +78,56 @@ class RecipeIntegrationTest extends IntegrationTest {
                         "{\"type\":\"RESULT\",\"title\":\"써 봤어요\",\"body\":\"결과 https://example.com/r\",\"usedRecipeId\":" + id + "}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.usedRecipe.id").value(id));
+    }
+
+    @Test
+    void countsEachRecipeLinkFieldTogetherWithThePostBody() throws Exception {
+        String two = "https://example.com/a https://example.com/b";
+        for (String fields : List.of(
+                "\"prompt\":\"https://example.com/c\"",
+                "\"prompt\":\"지시\",\"steps\":[\"첫 단계\",\"https://example.com/c\"]",
+                "\"prompt\":\"지시\",\"resultLink\":\"https://example.com/c\"",
+                "\"prompt\":\"지시\",\"troubleshooting\":\"https://example.com/c\"")) {
+            mvc.perform(json(post("/api/v1/posts"), author, recipeWithLinks(two, linkForm(fields))))
+                    .andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("NEW_MEMBER_LINK_LIMIT"));
+        }
+        create(author, recipeWithLinks(two, linkForm("\"prompt\":\"지시\"")));
+        jdbc.update("update users set created_at = now() - interval '8 days' where id = ?", other);
+        create(other, recipeWithLinks(two, linkForm("\"prompt\":\"https://example.com/c\"")));
+    }
+
+    @Test
+    void partialEditsCountSavedFieldsAndAllowUnchangedLegacyContent() throws Exception {
+        String body = "https://example.com/a";
+        String form = linkForm("\"prompt\":\"지시\",\"steps\":[\"https://example.com/b\"]");
+        String two = "https://example.com/a https://example.com/c";
+        String twoInForm = linkForm("\"prompt\":\"https://example.com/p\",\"steps\":[\"https://example.com/b\"]");
+        Long id = create(author, recipeWithLinks(body, form));
+        String path = "/api/v1/posts/" + id;
+
+        mvc.perform(json(patch(path), author, "{\"body\":\"" + two + "\"}"))
+                .andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("NEW_MEMBER_LINK_LIMIT"));
+        mvc.perform(json(patch(path), author, "{\"recipe\":" + twoInForm + "}"))
+                .andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("NEW_MEMBER_LINK_LIMIT"));
+        mvc.perform(get(path)).andExpect(jsonPath("$.body").value(body)).andExpect(jsonPath("$.recipe.prompt").value("지시"));
+
+        jdbc.update("update posts set body = ? where id = ?", two, id);
+        mvc.perform(json(patch(path), author, "{\"title\":\"수정한 제목\"}")).andExpect(status().isOk());
+        mvc.perform(json(patch(path), author, "{\"body\":\"" + two + "\",\"recipe\":" + form.replace("요약", "새 소개") + "}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.recipe.summary").value("새 소개"));
+        mvc.perform(json(patch(path), author, "{\"body\":\"링크 없는 본문\",\"recipe\":" + twoInForm + "}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.body").value("링크 없는 본문"));
+    }
+
+    private static String linkForm(String fields) {
+        return "{\"summary\":\"요약\",\"difficulty\":\"BEGINNER\",\"resultText\":\"결과\"," + fields + "}";
+    }
+
+    private static String recipeWithLinks(String body, String form) {
+        return """
+                {"type":"RECIPE","title":"링크 검증","topicId":3,"tools":[{"toolId":2,"modelName":"Sonnet"}],
+                 "body":"%s","recipe":%s}
+                """.formatted(body, form);
     }
 
     @Test

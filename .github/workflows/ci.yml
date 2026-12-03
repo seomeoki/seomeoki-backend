@@ -16,4 +16,21 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Chrome 검증 환경 준비
+        run: |
+          google-chrome --version
+          python3 -m venv "$RUNNER_TEMP/swagger-browser"
+          "$RUNNER_TEMP/swagger-browser/bin/python" -m pip install playwright==1.60.0
       - run: ./gradlew build
+        env:
+          SEOMEOKI_SWAGGER_PYTHON: ${{ runner.temp }}/swagger-browser/bin/python
+      - name: Swagger UI 실행 결과 확인
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as xml
+          suite = xml.parse("build/test-results/test/TEST-com.seomeoki.SwaggerBrowserIntegrationTest.xml").getroot()
+          assert int(suite.get("tests")) > 0 and int(suite.get("skipped")) == 0
+          for line in suite.findtext("system-out", "").splitlines():
+              if line.startswith(("POST /", "GET /", "PUT /", "PATCH /")):
+                  print(line)
+          PY
