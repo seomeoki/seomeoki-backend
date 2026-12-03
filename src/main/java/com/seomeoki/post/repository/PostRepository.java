@@ -66,7 +66,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Post p where p.id = :id")
-    Optional<Post> findForModeration(Long id);
+    Optional<Post> findForUpdate(Long id);
 
     @Query("select p.author.id from Post p where p.id = :id")
     Optional<Long> findAuthorId(Long id);

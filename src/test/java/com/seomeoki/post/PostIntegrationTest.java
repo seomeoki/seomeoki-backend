@@ -2,6 +2,7 @@ package com.seomeoki.post;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -19,6 +20,7 @@ import com.seomeoki.auth.LoginUser;
 import com.seomeoki.common.ApiException;
 import com.seomeoki.file.dto.PresignRequest;
 import com.seomeoki.file.service.FileService;
+import com.seomeoki.post.dto.PostUpdateRequest;
 import com.seomeoki.post.service.PostService;
 import com.seomeoki.user.entity.User;
 import com.seomeoki.user.entity.UserStatus;
@@ -31,6 +33,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
@@ -53,6 +57,12 @@ class PostIntegrationTest extends IntegrationTest {
 
     @Autowired
     FileService fileService;
+
+    @Autowired
+    TransactionTemplate transactions;
+
+    @Autowired
+    JdbcTemplate jdbc;
 
     @MockitoBean
     S3Client storage;
@@ -91,6 +101,65 @@ class PostIntegrationTest extends IntegrationTest {
         mvc.perform(post("/api/v1/posts").with(csrf()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"type\":\"STORY\",\"title\":\"t\",\"body\":\"b\"}"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void keepQuestionSectionBoundaryWithItsBody() throws Exception {
+        String problem = "날짜 " + Character.toString(0x20000) + "\n\n## 해 본 것\n\n직접 쓴 제목\n\n" + "~".repeat(3) + "md\n예시";
+        String body = problem + "\n\n## 해 본 것\n\n날짜 형식을 바꿨습니다";
+        String question = """
+                {"type":"QUESTION","title":"서식 질문","body":"%s","questionAttemptsOffset":%d,
+                 "topicId":1,"tools":[{"toolId":1}]}""";
+        Long id = create(author, question.formatted(body.replace("\n", "\\n"), problem.length()));
+        String path = "/api/v1/posts/" + id;
+        mvc.perform(get(path))
+                .andExpect(jsonPath("$.body").value(body))
+                .andExpect(jsonPath("$.questionAttemptsOffset").value(problem.length()));
+        mvc.perform(json(patch(path), author, "{\"title\":\"새 제목\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.questionAttemptsOffset").value(problem.length()));
+        mvc.perform(json(patch(path), author, "{\"questionAttemptsOffset\":9}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(json(patch(path), author, "{\"body\":\"다른 본문\",\"questionAttemptsOffset\":2}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("questionAttemptsOffset"));
+        mvc.perform(json(post("/api/v1/posts"), author,
+                "{\"type\":\"STORY\",\"body\":\"글\\n\\n## 해 본 것\\n\\n방법\",\"questionAttemptsOffset\":1}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(path)).andExpect(jsonPath("$.body").value(body));
+        mvc.perform(json(patch(path), author, "{\"body\":\"이전 클라이언트에서 수정한 질문\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.questionAttemptsOffset").doesNotExist());
+        mvc.perform(get(path)).andExpect(jsonPath("$.body").value("이전 클라이언트에서 수정한 질문"));
+    }
+
+    @Test
+    void concurrentLegacyEditClearsTheBoundarySetByTheFirstWriter() throws Exception {
+        Long id = create(author, """
+                {"type":"QUESTION","title":"질문","body":"처음 본문","topicId":1,"tools":[{"toolId":1}]}
+                """);
+        PostUpdateRequest structured = new PostUpdateRequest();
+        structured.setBody("질문\n\n## 해 본 것\n\n첫 시도");
+        structured.setQuestionAttemptsOffset("질문".length());
+        PostUpdateRequest legacy = new PostUpdateRequest();
+        legacy.setBody("이전 클라이언트에서 수정한 본문");
+
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var second = transactions.execute(status -> {
+                postService.update(author, id, structured);
+                int firstPid = jdbc.queryForObject("select pg_backend_pid()", Integer.class);
+                var pending = pool.submit(() -> postService.update(author, id, legacy));
+                // 두 번째 수정이 실제로 첫 트랜잭션을 기다릴 때 커밋한다
+                await().atMost(10, TimeUnit.SECONDS).until(() -> jdbc.queryForObject(
+                        "select exists (select 1 from pg_stat_activity where ? = any(pg_blocking_pids(pid)))",
+                        Boolean.class, firstPid));
+                return pending;
+            });
+            second.get(10, TimeUnit.SECONDS);
+        }
+        mvc.perform(get("/api/v1/posts/" + id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.body").value(legacy.getBody()))
+                .andExpect(jsonPath("$.questionAttemptsOffset").doesNotExist());
     }
 
     @Test

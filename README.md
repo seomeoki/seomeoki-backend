@@ -57,3 +57,47 @@ main의 CI가 통과하면 `.github/workflows/deploy.yml`이 jar와 `deploy` 폴
 - 프론트엔드 저장소도 같은 방식으로 빌드 결과를 보내고, 서버는 `web/current`를 새 빌드로 바꾼다
 - 저장소의 Actions 비밀 값 `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`와 변수 `DEPLOY_HOST`, `DEPLOY_PORT`를 쓴다
 - 다시 배포하려면 Actions의 Deploy 워크플로를 수동 실행한다
+
+## 운영자 지정과 해제
+
+지정할 회원은 먼저 가입 동의와 온보딩을 마친다. 그 계정으로 로그인한 브라우저에서 `/api/v1/auth/me`를 열어 회원 ID와 닉네임을 확인한다.
+
+홈 서버의 운영 계정으로 배포 중인 PostgreSQL에 접속한다.
+
+```bash
+cd ~/apps/seomeoki
+release_sha=$(cat api-sha)
+SEOMEOKI_ROOT="$PWD" API_IMAGE="seomeoki-api:$release_sha" \
+  docker compose --env-file .env -f "api/releases/$release_sha/compose.yaml" \
+  exec db psql -X -U seomeoki -d seomeoki
+```
+
+psql에서 대상 회원을 확인한다. ID와 닉네임이 모두 일치하는 행 하나가 나와야 한다.
+
+```sql
+\prompt '회원 ID 입력 ' member_id
+\prompt '닉네임 입력 ' member_nickname
+SELECT id, nickname, role, status, onboarded_at, agreed_at
+FROM users
+WHERE id = :'member_id'::bigint AND nickname = :'member_nickname';
+```
+
+운영자로 지정하려면 다음 문장을 실행한다. 정상 상태이고 가입 동의와 온보딩을 마친 일반 회원만 변경된다.
+
+```sql
+UPDATE users SET role = 'ADMIN'
+WHERE id = :'member_id'::bigint AND nickname = :'member_nickname'
+  AND role = 'MEMBER' AND status = 'ACTIVE'
+  AND onboarded_at IS NOT NULL AND agreed_at IS NOT NULL
+RETURNING id, nickname, role;
+```
+
+권한을 해제할 때도 대상 회원을 다시 확인한 뒤 다음 문장을 실행한다.
+
+```sql
+UPDATE users SET role = 'MEMBER'
+WHERE id = :'member_id'::bigint AND nickname = :'member_nickname' AND role = 'ADMIN'
+RETURNING id, nickname, role;
+```
+
+변경된 행과 역할을 확인한다. `UPDATE 0`이면 대상이나 현재 상태를 다시 확인한다. 변경 후 해당 계정의 브라우저를 새로고침해 운영 메뉴에 접근할 수 있는지 확인한다.
