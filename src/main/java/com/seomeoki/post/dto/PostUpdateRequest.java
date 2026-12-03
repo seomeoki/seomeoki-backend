@@ -18,6 +18,7 @@ public class PostUpdateRequest {
     private String title;
     @Size(min = 1, max = 20000) @Pattern(regexp = "(?s).*\\S.*")
     private String body;
+    private Integer questionAttemptsOffset;
     private Long topicId;
     @Size(max = 5)
     private List<@NotNull @Valid PostToolRequest> tools;
