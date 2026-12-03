@@ -111,9 +111,14 @@ def community_boards(swagger):
     assert created["space"] == "COMMUNITY" and created["board"] == "AI_DEV"
     error = swagger.execute("PATCH", item, 400, post_id=post_id, body={"board": "FREE"})
     assert error["code"] == "INVALID_INPUT"
-    swagger.execute("PATCH", item, 200, post_id=post_id, body={"body": "다시 검증한 결과"})
+    example = {"body": "API 문서 예제 sk-" + "x" * 24}
+    warning = swagger.execute("PATCH", item, 400, post_id=post_id, body=example)
+    assert warning["code"] == "SECRET_DETECTED"
+    original = swagger.execute("GET", item, 200, post_id=post_id)
+    assert original["body"] == form["body"]
+    swagger.execute("PATCH", item, 200, post_id=post_id, body=dict(example, confirm=True))
     saved = swagger.execute("GET", item, 200, post_id=post_id)
-    assert saved["body"] == "다시 검증한 결과" and saved["board"] == "AI_DEV"
+    assert saved["body"] == example["body"] and saved["board"] == "AI_DEV"
 
 
 if __name__ == "__main__":

@@ -93,11 +93,6 @@ public class PostUpdateRequest {
         serviceFieldProvided = true;
     }
 
-    public void setConfirm(Boolean confirm) {
-        this.confirm = confirm;
-        serviceFieldProvided = true;
-    }
-
     public void setTopicId(Long topicId) {
         this.topicId = topicId;
         topicIdProvided = true;
