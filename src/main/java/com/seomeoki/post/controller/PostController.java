@@ -7,7 +7,11 @@ import com.seomeoki.post.dto.PostDetailResponse;
 import com.seomeoki.post.dto.PostSummaryResponse;
 import com.seomeoki.post.dto.PostUpdateRequest;
 import com.seomeoki.post.entity.PostType;
+import com.seomeoki.recipe.entity.DevStage;
 import com.seomeoki.post.service.PostService;
+import com.seomeoki.wiki.dto.WikiSummaryResponse;
+import com.seomeoki.wiki.service.WikiService;
+import java.util.List;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -33,6 +37,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class PostController {
 
     private final PostService postService;
+    private final WikiService wikiService;
 
     // topic과 tool은 slug
     @GetMapping
@@ -42,11 +47,12 @@ public class PostController {
             @RequestParam(required = false) PostType type,
             @RequestParam(required = false) String topic,
             @RequestParam(required = false) String tool,
+            @RequestParam(required = false) DevStage devStage,
             @RequestParam(defaultValue = "false") boolean unanswered,
             @RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
         return postService.list(loginUser == null ? null : loginUser.id(),
-                new PostListQuery(feed, sort, type, topic, tool, unanswered, cursor, size));
+                new PostListQuery(feed, sort, type, topic, tool, devStage, unanswered, cursor, size));
     }
 
     @PostMapping
@@ -59,6 +65,12 @@ public class PostController {
     @GetMapping("/{id}")
     public PostDetailResponse get(@AuthenticationPrincipal LoginUser loginUser, @PathVariable Long id) {
         return postService.get(id, loginUser == null ? null : loginUser.id());
+    }
+
+    @GetMapping("/{id}/wiki")
+    public List<WikiSummaryResponse> relatedWiki(@PathVariable Long id) {
+        postService.publishedRef(id);
+        return wikiService.bySourcePost(id);
     }
 
     @PatchMapping("/{id}")

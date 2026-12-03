@@ -45,7 +45,7 @@ class PopularFeedTopicIntegrationTest extends IntegrationTest {
         Long a = user();
         Long b = user();
         Long recipe = create(author, """
-                {"type":"RECIPE","title":"인기 레시피","topicId":8,"tools":[{"toolId":1}],
+                {"type":"RECIPE","title":"인기 레시피","topicId":8,"tools":[{"toolId":1,"modelName":"검증 모델"}],
                  "recipe":{"summary":"s","difficulty":"BEGINNER","prompt":"p","resultText":"r"}}""");
         Long liked = create(author, "{\"type\":\"TIP\",\"title\":\"좋아요만\",\"body\":\"b\",\"topicId\":8}");
         Long quiet = create(author, "{\"type\":\"STORY\",\"title\":\"조용한 글\",\"body\":\"b\",\"topicId\":8}");
@@ -83,6 +83,29 @@ class PopularFeedTopicIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.activePeople[0].user.id").value(author))
                 .andExpect(jsonPath("$.activePeople[0].postCount").value(3))
                 .andExpect(jsonPath("$.wikiDocuments.length()").value(0));
+    }
+
+    @Test
+    void recipeStageFiltersLatestAndPopularPages() throws Exception {
+        Long author = user();
+        String recipe = """
+                {"type":"RECIPE","title":"개발 레시피","topicId":7,"tools":[{"toolId":1,"modelName":"검증 모델"}],
+                 "recipe":{"summary":"개발 사례","difficulty":"BEGINNER","prompt":"검증","resultText":"결과","devStage":"%s"}}
+                """;
+        Long first = create(author, recipe.formatted("DEPLOY"));
+        Long second = create(author, recipe.formatted("DEPLOY"));
+        create(author, recipe.formatted("PLANNING"));
+        for (String sort : List.of("latest", "popular")) {
+            String page = mvc.perform(get("/api/v1/posts").param("devStage", "DEPLOY").param("topic", "development")
+                            .param("sort", sort).param("size", "1"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(second))
+                    .andReturn().getResponse().getContentAsString();
+            String cursor = JsonPath.read(page, "$.nextCursor");
+            mvc.perform(get("/api/v1/posts").param("devStage", "DEPLOY").param("topic", "development")
+                            .param("sort", sort).param("size", "1").param("cursor", cursor))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(first));
+        }
+        mvc.perform(get("/api/v1/posts").param("devStage", "unknown")).andExpect(status().isBadRequest());
     }
 
     @Test

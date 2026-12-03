@@ -2,6 +2,7 @@ package com.seomeoki.wiki.controller;
 
 import com.seomeoki.auth.LoginUser;
 import com.seomeoki.common.CursorPage;
+import com.seomeoki.post.dto.PostSummaryResponse;
 import com.seomeoki.wiki.WikiKind;
 import com.seomeoki.wiki.dto.RevisionResponse;
 import com.seomeoki.wiki.dto.WikiConflictResponse;
@@ -9,9 +10,11 @@ import com.seomeoki.wiki.dto.WikiCreateRequest;
 import com.seomeoki.wiki.dto.WikiDocumentResponse;
 import com.seomeoki.wiki.dto.WikiEditRequest;
 import com.seomeoki.wiki.dto.WikiRevertRequest;
+import com.seomeoki.wiki.dto.WikiSlugConflictResponse;
 import com.seomeoki.wiki.dto.WikiSummaryResponse;
 import com.seomeoki.wiki.service.WikiConflictException;
 import com.seomeoki.wiki.service.WikiService;
+import com.seomeoki.wiki.service.WikiSlugTakenException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -80,6 +83,11 @@ public class WikiController {
         return wikiService.revisions(slug, cursor, size);
     }
 
+    @GetMapping("/{slug}/related-posts")
+    public List<PostSummaryResponse> relatedPosts(@PathVariable String slug) {
+        return wikiService.relatedPosts(slug);
+    }
+
     @GetMapping("/{slug}/revisions/{no}")
     public RevisionResponse revision(@PathVariable String slug, @PathVariable int no) {
         return wikiService.revision(slug, no);
@@ -107,6 +115,12 @@ public class WikiController {
     public ResponseEntity<WikiConflictResponse> conflict(WikiConflictException e) {
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(new WikiConflictResponse("WIKI_CONFLICT", e.getMessage(), List.of(), e.getCurrent()));
+    }
+
+    @ExceptionHandler(WikiSlugTakenException.class)
+    public ResponseEntity<WikiSlugConflictResponse> slugConflict(WikiSlugTakenException e) {
+        return ResponseEntity.status(e.getStatus())
+                .body(new WikiSlugConflictResponse(e.getCode(), e.getMessage(), e.getFieldErrors(), e.getSlug()));
     }
 
     // 역할은 요청마다 DB 기준으로 정해진다

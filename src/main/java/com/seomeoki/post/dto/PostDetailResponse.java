@@ -5,6 +5,7 @@ import com.seomeoki.post.entity.PostStatus;
 import com.seomeoki.post.entity.PostType;
 import com.seomeoki.post.entity.Tag;
 import com.seomeoki.recipe.dto.RecipeResponse;
+import com.seomeoki.recipe.dto.RecipeLinkResponse;
 import com.seomeoki.recipe.entity.RecipeDetail;
 import java.time.Instant;
 import java.util.List;
@@ -22,7 +23,7 @@ public record PostDetailResponse(
         AuthorResponse author,
         List<String> tags,
         List<String> imageUrls,
-        UsedRecipe usedRecipe,
+        RecipeLinkResponse usedRecipe,
         RecipeResponse recipe,
         Long acceptedCommentId,
         int likeCount,
@@ -46,14 +47,8 @@ public record PostDetailResponse(
                 hiddenReason, authorNewMember, viewer);
     }
 
-    // 원본 레시피가 숨김이나 삭제되면 deleted로 표시하고 제목을 감춘다
-    public record UsedRecipe(Long id, String title, boolean deleted) {
-    }
-
     public static PostDetailResponse from(Post p, RecipeDetail recipeDetail, Map<Long, TaxonomyItem> toolNames) {
-        Post recipe = p.getUsedRecipe();
-        UsedRecipe used = recipe == null ? null
-                : new UsedRecipe(recipe.getId(), recipe.isPublished() ? recipe.getTitle() : null, !recipe.isPublished());
+        RecipeLinkResponse used = RecipeLinkResponse.from(p.getUsedRecipe());
         return new PostDetailResponse(p.getId(), p.getType(), p.getTitle(), p.getBody(), p.getQuestionAttemptsOffset(),
                 p.getTopicId(), PostToolResponse.list(p.getTools(), toolNames),
                 AuthorResponse.from(p.getAuthor()), p.getTags().stream().map(Tag::getName).toList(),

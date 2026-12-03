@@ -1,13 +1,16 @@
 package com.seomeoki.taxonomy.service;
 
 import com.seomeoki.common.ApiException;
+import com.seomeoki.common.CursorPage;
 import com.seomeoki.taxonomy.dto.AdminTaxonomyItem;
 import com.seomeoki.taxonomy.dto.TaxonomyCreateRequest;
 import com.seomeoki.taxonomy.dto.TaxonomyItem;
 import com.seomeoki.taxonomy.dto.TaxonomyUpdateRequest;
+import com.seomeoki.taxonomy.dto.ToolRequestResponse;
 import com.seomeoki.taxonomy.entity.Tool;
 import com.seomeoki.taxonomy.entity.Topic;
 import com.seomeoki.taxonomy.repository.ToolRepository;
+import com.seomeoki.taxonomy.repository.ToolRequestRepository;
 import com.seomeoki.taxonomy.repository.TopicRepository;
 import java.util.Collection;
 import java.util.HashSet;
@@ -22,10 +25,23 @@ public class TaxonomyService {
 
     private final TopicRepository topicRepository;
     private final ToolRepository toolRepository;
+    private final ToolRequestRepository toolRequestRepository;
 
-    public TaxonomyService(TopicRepository topicRepository, ToolRepository toolRepository) {
+    public TaxonomyService(TopicRepository topicRepository, ToolRepository toolRepository,
+            ToolRequestRepository toolRequestRepository) {
         this.topicRepository = topicRepository;
         this.toolRepository = toolRepository;
+        this.toolRequestRepository = toolRequestRepository;
+    }
+
+    @Transactional
+    public ToolRequestResponse requestTool(Long requesterId, String name) {
+        return toolRequestRepository.save(requesterId, name.strip());
+    }
+
+    public CursorPage<ToolRequestResponse> toolRequests(Long cursor, int size) {
+        return CursorPage.of(toolRequestRepository.findPage(cursor == null ? Long.MAX_VALUE : cursor, size + 1),
+                size, item -> String.valueOf(item.id()));
     }
 
     public List<TaxonomyItem> topics() {

@@ -2,6 +2,8 @@ package com.seomeoki.post;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -15,6 +17,8 @@ import com.jayway.jsonpath.JsonPath;
 import com.seomeoki.IntegrationTest;
 import com.seomeoki.auth.LoginUser;
 import com.seomeoki.common.ApiException;
+import com.seomeoki.file.dto.PresignRequest;
+import com.seomeoki.file.service.FileService;
 import com.seomeoki.post.service.PostService;
 import com.seomeoki.user.entity.User;
 import com.seomeoki.user.entity.UserStatus;
@@ -27,6 +31,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -43,6 +51,12 @@ class PostIntegrationTest extends IntegrationTest {
     @Autowired
     PostService postService;
 
+    @Autowired
+    FileService fileService;
+
+    @MockitoBean
+    S3Client storage;
+
     Long author;
     Long other;
 
@@ -54,10 +68,13 @@ class PostIntegrationTest extends IntegrationTest {
 
     @Test
     void createAndReadPost() throws Exception {
+        String image = fileService.presignImage(author, new PresignRequest("image/png", 1024L)).fileUrl();
+        when(storage.headObject(any(HeadObjectRequest.class)))
+                .thenReturn(HeadObjectResponse.builder().build());
         Long id = create(author, """
                 {"type":"TIP","title":"팁 제목","body":"본문","topicId":7,
-                 "tags":["#claude"," 프롬프트 ","claude"],"imageUrls":["http://localhost:8333/seomeoki/images/1/a.png"]}
-                """);
+                 "tags":["#claude"," 프롬프트 ","claude"],"imageUrls":["%s"]}
+                """.formatted(image));
         mvc.perform(get("/api/v1/posts/" + id))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.type").value("TIP"))
@@ -65,7 +82,7 @@ class PostIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.topicId").value(7))
                 .andExpect(jsonPath("$.tags.length()").value(2))
                 .andExpect(jsonPath("$.tags[0]").value("claude"))
-                .andExpect(jsonPath("$.imageUrls[0]").value("http://localhost:8333/seomeoki/images/1/a.png"))
+                .andExpect(jsonPath("$.imageUrls[0]").value(image))
                 .andExpect(jsonPath("$.likeCount").value(0));
     }
 

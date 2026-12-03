@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.util.HtmlUtils;
@@ -16,6 +17,9 @@ import org.springframework.web.util.UriUtils;
 public class SeoService {
 
     static final int DESCRIPTION_LENGTH = 150;
+
+    private static final Pattern HOME_PREVIEW = Pattern.compile(
+            "<!-- home-preview:start -->.*?<!-- home-preview:end -->", Pattern.DOTALL);
 
     private static final String FALLBACK_INDEX = """
             <!doctype html>
@@ -66,9 +70,9 @@ public class SeoService {
                 .map(s -> new PageMeta(s.title(), s.title() + " 주제의 레시피와 질문", null, "/topics/" + encode(slug)));
     }
 
-    // 프론트엔드 index.html의 head에 제목과 미리보기 메타 태그를 채운다. 찾지 못했으면 기본 index.html 그대로
+    // 프론트엔드 index.html의 head에 제목과 미리보기 메타 태그를 채운다. 찾지 못했으면 앱 화면만 반환한다
     public String render(Optional<PageMeta> meta) {
-        String html = index();
+        String html = HOME_PREVIEW.matcher(index()).replaceFirst("");
         if (meta.isEmpty()) {
             return html;
         }
