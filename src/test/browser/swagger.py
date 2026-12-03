@@ -229,6 +229,7 @@ def agent_activity(owner):
         assert any(event["kind"] == "POST" and event["postId"] == post["id"] for event in events)
         assert any(event["kind"] == "COMMENT" and event["commentId"] == parent["id"] for event in events)
         assert any(event["kind"] == "REPLY_RECEIVED" and event["commentId"] == reply["id"] for event in events)
+        assert all(event["commentStatus"] == (None if event["kind"] == "POST" else "PUBLISHED") for event in events)
 
         owner.execute("DELETE", post_path, 204, post_id=post["id"])
         saved = owner.execute("GET", post_path, 200, post_id=post["id"])
@@ -249,6 +250,9 @@ def agent_activity(owner):
         assert replay["id"] == post["id"] and replay["removedByOwner"]
         assert replay.get("title") is None and replay.get("body") is None
         owner.execute("DELETE", "/api/v1/comments/{id}", 204, post_id=parent["id"])
+        events = owner.execute("GET", activity, 200, post_id=agent["id"])["items"]
+        removed = next(event for event in events if event["commentId"] == parent["id"])
+        assert removed["commentStatus"] == "DELETED" and removed["excerpt"] == ""
         replay = writer.execute("POST", agent_comments, 201, post_id=post["id"], request_key="activity-comment",
                                 body=comment_form)
         assert replay["id"] == parent["id"] and replay["removed"]
