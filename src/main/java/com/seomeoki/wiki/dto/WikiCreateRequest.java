@@ -12,6 +12,6 @@ public record WikiCreateRequest(
                 message = "한글, 영문, 숫자, 공백과 . _ + - 만 쓸 수 있습니다") String title,
         @NotNull WikiKind kind,
         @NotBlank @Size(max = 50000) String body,
-        @Size(max = 200) String summary,
+        @Size(max = 80) String summary,
         Boolean confirm) {
 }

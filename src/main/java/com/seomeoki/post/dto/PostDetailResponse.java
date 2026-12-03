@@ -17,6 +17,7 @@ public record PostDetailResponse(
         PostType type,
         String title,
         String body,
+        Integer questionAttemptsOffset,
         Long topicId,
         List<PostToolResponse> tools,
         AuthorResponse author,
@@ -41,14 +42,15 @@ public record PostDetailResponse(
     }
 
     public PostDetailResponse with(boolean authorNewMember, Viewer viewer) {
-        return new PostDetailResponse(id, type, title, body, topicId, tools, author, tags, imageUrls, usedRecipe, recipe,
+        return new PostDetailResponse(id, type, title, body, questionAttemptsOffset, topicId, tools, author, tags, imageUrls, usedRecipe, recipe,
                 acceptedCommentId, likeCount, commentCount, saveCount, pinned, createdAt, updatedAt, status,
                 hiddenReason, authorNewMember, viewer);
     }
 
     public static PostDetailResponse from(Post p, RecipeDetail recipeDetail, Map<Long, TaxonomyItem> toolNames) {
         RecipeLinkResponse used = RecipeLinkResponse.from(p.getUsedRecipe());
-        return new PostDetailResponse(p.getId(), p.getType(), p.getTitle(), p.getBody(), p.getTopicId(), PostToolResponse.list(p.getTools(), toolNames),
+        return new PostDetailResponse(p.getId(), p.getType(), p.getTitle(), p.getBody(), p.getQuestionAttemptsOffset(),
+                p.getTopicId(), PostToolResponse.list(p.getTools(), toolNames),
                 AuthorResponse.from(p.getAuthor()), p.getTags().stream().map(Tag::getName).toList(),
                 List.copyOf(p.getImageUrls()), used,
                 recipeDetail == null ? null : RecipeResponse.from(recipeDetail), p.getAcceptedCommentId(), p.getLikeCount(),
