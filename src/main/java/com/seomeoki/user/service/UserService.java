@@ -31,7 +31,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class UserService {
 
-    // users 아래 고정 경로와 겹치는 이름
     private static final int RECOMMEND_SIZE = 10;
     private static final int MENTION_SIZE = 8;
 
@@ -63,8 +62,7 @@ public class UserService {
     // 회원 행은 글과 위키 이력이 참조하므로 남기고 개인 정보만 지운다
     // 소셜 계정 연결을 지우므로 같은 계정으로 다시 로그인하면 새 회원이 된다
     public void withdraw(Long userId, WithdrawRequest request) {
-        User user = userRepository.findForUpdate(userId).filter(u -> !u.isWithdrawn())
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "회원을 찾을 수 없습니다"));
+        User user = getForUpdate(userId);
         agentService.retireAllByOwner(userId);
         user.withdraw();
         socialAccountRepository.deleteByUserId(userId);
@@ -161,7 +159,7 @@ public class UserService {
 
     // 운영 계정 제한. 운영자는 제한할 수 없다
     public void restrict(Long userId, String reason) {
-        User user = getNotWithdrawn(userId);
+        User user = getForUpdate(userId);
         if (user.getRole() == UserRole.ADMIN) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "CANNOT_RESTRICT_ADMIN", "운영자는 제한할 수 없습니다");
         }
@@ -169,19 +167,19 @@ public class UserService {
     }
 
     public void unrestrict(Long userId) {
-        getNotWithdrawn(userId).unrestrict();
+        getForUpdate(userId).unrestrict();
     }
 
     private User getActiveUser(Long userId) {
-        User user = getNotWithdrawn(userId);
+        User user = getForUpdate(userId);
         if (user.getStatus() != UserStatus.ACTIVE) {
             throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "권한이 없습니다");
         }
         return user;
     }
 
-    private User getNotWithdrawn(Long userId) {
-        return userRepository.findById(userId).filter(u -> !u.isWithdrawn())
+    private User getForUpdate(Long userId) {
+        return userRepository.findForUpdate(userId).filter(u -> !u.isWithdrawn())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "회원을 찾을 수 없습니다"));
     }
 }

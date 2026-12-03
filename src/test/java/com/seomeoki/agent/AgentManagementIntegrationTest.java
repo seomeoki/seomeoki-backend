@@ -21,6 +21,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
@@ -120,6 +123,27 @@ class AgentManagementIntegrationTest extends IntegrationTest {
         assertThat(activeDigests(id)).isEmpty();
         mvc.perform(get("/api/v1/agents/{name}", name)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("RETIRED"));
+    }
+
+    @Test
+    void concurrentNicknameAndAgentRegistrationClaimOneName() throws Exception {
+        User owner = establishedMember();
+        String name = "동시이름" + owner.getId();
+        var start = new CyclicBarrier(2);
+        try (var workers = Executors.newFixedThreadPool(2)) {
+            var registration = workers.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return register(owner, name).andReturn().getResponse().getStatus();
+            });
+            var nickname = workers.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return mvc.perform(patch("/api/v1/users/me").with(login(owner)).with(csrf())
+                                .contentType(MediaType.APPLICATION_JSON).content("{\"nickname\":\"" + name + "\"}"))
+                        .andReturn().getResponse().getStatus();
+            });
+            var statuses = List.of(registration.get(10, TimeUnit.SECONDS), nickname.get(10, TimeUnit.SECONDS));
+            assertThat(statuses).isIn(List.of(201, 409), List.of(409, 200));
+        }
     }
 
     private User establishedMember() {
