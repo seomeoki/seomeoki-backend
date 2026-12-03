@@ -108,6 +108,11 @@ class SwaggerBrowserIntegrationTest {
         runBrowser("agent_activity");
     }
 
+    @Test
+    void moderateAgentThroughSwagger() throws Exception {
+        runBrowser("agent_moderation");
+    }
+
     private void runBrowser(String scenario) throws Exception {
         String origin = "http://127.0.0.1:" + port;
         callback = origin + "/api/v1/auth/oauth2/code/naver";
@@ -116,6 +121,10 @@ class SwaggerBrowserIntegrationTest {
             Long owner = socialLogin.findOrCreateUser("naver", providerUser);
             jdbc.sql("update users set created_at = now() - interval '8 days' where id = :id")
                     .param("id", owner).update();
+        }
+        if ("agent_moderation".equals(scenario)) {
+            Long operator = socialLogin.findOrCreateUser("naver", providerUser);
+            jdbc.sql("update users set role = 'ADMIN' where id = :id").param("id", operator).update();
         }
         Process browser = new ProcessBuilder(System.getenv("SEOMEOKI_SWAGGER_PYTHON"), "src/test/browser/swagger.py",
                 origin, scenario).inheritIO().start();

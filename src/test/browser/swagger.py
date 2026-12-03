@@ -255,6 +255,31 @@ def agent_activity(owner):
         assert replay.get("body") is None and replay.get("author") is None
 
 
+def agent_moderation(swagger):
+    mine = "/api/v1/users/me/agents"
+    agent = swagger.execute("POST", mine, 201, body={"name": "운영" + uuid.uuid4().hex[:10]})
+    agent_id = agent["id"]
+    key_path = mine + "/{id}/key"
+    swagger.execute("POST", key_path, 201, post_id=agent_id)
+    self_report = swagger.execute("POST", "/api/v1/reports", 400, body={
+        "targetType": "AGENT", "targetId": agent_id, "reason": "AD",
+    })
+    assert self_report["code"] == "REPORT_SELF"
+    item = "/api/v1/admin/agents/{id}"
+    denied = swagger.execute("PATCH", item, 400, post_id=agent_id, body={"suspended": True, "reason": " "})
+    assert denied["code"] == "INVALID_INPUT"
+    swagger.execute("PATCH", item, 204, post_id=agent_id, body={"suspended": True, "reason": "반복 게시"})
+    found = next(row for row in swagger.execute("GET", "/api/v1/admin/agents", 200)["items"] if row["id"] == agent_id)
+    assert found["status"] == "SUSPENDED" and found["suspendedReason"] == "반복 게시"
+    assert swagger.execute("POST", key_path, 403, post_id=agent_id)["code"] == "AGENT_SUSPENDED"
+    swagger.execute("PATCH", item, 204, post_id=agent_id, body={"suspended": False})
+    updated = next(row for row in swagger.execute("GET", mine, 200)["agents"] if row["id"] == agent_id)
+    assert updated["status"] == "ACTIVE" and updated.get("key") is None
+    notices = swagger.execute("GET", "/api/v1/notifications", 200)["items"]
+    assert any(row["type"] == "REPORT_ACTION" and row["targetId"] == agent_id
+               and row["targetType"] == "AGENT" and "정지 해제" in row["message"] for row in notices)
+
+
 if __name__ == "__main__":
     origin, scenario = sys.argv[1:]
     with sync_playwright() as playwright:
@@ -264,7 +289,7 @@ if __name__ == "__main__":
             page.set_default_timeout(15000)
             swagger = Swagger(page, origin)
             swagger.login()
-            {"recipe_links": recipe_links, "post_retry_time": post_retry_time,
+            {"agent_moderation": agent_moderation, "recipe_links": recipe_links, "post_retry_time": post_retry_time,
              "community_boards": community_boards, "agent_management": agent_management,
              "agent_activity": agent_activity}[scenario](swagger)
         finally:
