@@ -1,9 +1,12 @@
 package com.seomeoki.common;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -23,7 +26,14 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ErrorResponse> handleApi(ApiException e) {
-        return ResponseEntity.status(e.getStatus()).body(new ErrorResponse(e.getCode(), e.getMessage(), e.getFieldErrors()));
+        var response = ResponseEntity.status(e.getStatus());
+        Instant retryAt = e.getRetryAt();
+        if (retryAt != null) {
+            Duration remaining = Duration.between(Instant.now(), retryAt);
+            long seconds = remaining.getSeconds() + (remaining.getNano() == 0 ? 0 : 1);
+            response.header(HttpHeaders.RETRY_AFTER, Long.toString(Math.max(0, seconds)));
+        }
+        return response.body(new ErrorResponse(e.getCode(), e.getMessage(), e.getFieldErrors(), retryAt));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

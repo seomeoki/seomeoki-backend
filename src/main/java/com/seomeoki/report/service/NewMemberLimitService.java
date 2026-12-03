@@ -1,6 +1,12 @@
 package com.seomeoki.report.service;
 
 import com.seomeoki.common.ApiException;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
@@ -15,6 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class NewMemberLimitService {
 
     private static final Pattern LINK = Pattern.compile("https?://\\S+", Pattern.CASE_INSENSITIVE);
+    private static final DateTimeFormatter KOREA_TIME = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss")
+            .withZone(ZoneId.of("Asia/Seoul"));
 
     private final JdbcClient jdbc;
     private final int days;
@@ -50,13 +58,31 @@ public class NewMemberLimitService {
             throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "NEW_MEMBER_LINK_LIMIT",
                     "가입 후 " + days + "일 동안은 글마다 외부 링크를 " + maxLinks + "개까지 넣을 수 있습니다");
         }
-        long today = jdbc.sql("select count(*) from posts where author_id = :id and created_at > now() - interval '1 day'")
+        // 가장 최근 한도 개수 중 가장 오래된 글이 빠지거나 새 회원 기간이 끝나면 다시 작성할 수 있다
+        Optional<Instant> retryAt = jdbc.sql("""
+                        select least(u.created_at + make_interval(days => :days),
+                                     min(recent.created_at) + interval '24 hours')
+                        from users u
+                        left join lateral (
+                            select p.created_at from posts p
+                            where p.author_id = u.id and p.created_at > now() - interval '24 hours'
+                            order by p.created_at desc limit :quota
+                        ) recent on true
+                        where u.id = :id
+                        group by u.id
+                        having count(recent.created_at) >= :quota
+                        """)
                 .param("id", userId)
-                .query(Long.class)
-                .single();
-        if (today >= dailyPosts) {
+                .param("days", days)
+                .param("quota", Math.max(0, dailyPosts))
+                .query((row, index) -> row.getTimestamp(1).toInstant())
+                .optional();
+        if (retryAt.isPresent()) {
+            Instant allowed = retryAt.get();
+            Instant displayed = allowed.getNano() == 0 ? allowed : allowed.plusSeconds(1).truncatedTo(ChronoUnit.SECONDS);
             throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "NEW_MEMBER_POST_LIMIT",
-                    "가입 후 " + days + "일 동안은 하루에 글을 " + dailyPosts + "개까지 쓸 수 있습니다. 내일 다시 시도해 주세요");
+                    "가입 후 " + days + "일 동안은 하루에 글을 " + dailyPosts + "개까지 쓸 수 있습니다. "
+                            + KOREA_TIME.format(displayed) + "(한국 시각)부터 다시 쓸 수 있습니다", List.of(), allowed);
         }
     }
 

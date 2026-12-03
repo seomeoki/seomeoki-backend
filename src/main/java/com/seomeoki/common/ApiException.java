@@ -1,5 +1,6 @@
 package com.seomeoki.common;
 
+import java.time.Instant;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 
@@ -9,16 +10,23 @@ public class ApiException extends RuntimeException {
     private final HttpStatus status;
     private final String code;
     private final List<ErrorResponse.FieldError> fieldErrors;
+    private final Instant retryAt;
 
     public ApiException(HttpStatus status, String code, String message) {
         this(status, code, message, List.of());
     }
 
     public ApiException(HttpStatus status, String code, String message, List<ErrorResponse.FieldError> fieldErrors) {
+        this(status, code, message, fieldErrors, null);
+    }
+
+    public ApiException(HttpStatus status, String code, String message, List<ErrorResponse.FieldError> fieldErrors,
+            Instant retryAt) {
         super(message);
         this.status = status;
         this.code = code;
         this.fieldErrors = fieldErrors;
+        this.retryAt = retryAt;
     }
 
     public HttpStatus getStatus() {
@@ -31,5 +39,9 @@ public class ApiException extends RuntimeException {
 
     public List<ErrorResponse.FieldError> getFieldErrors() {
         return fieldErrors;
+    }
+
+    public Instant getRetryAt() {
+        return retryAt;
     }
 }
