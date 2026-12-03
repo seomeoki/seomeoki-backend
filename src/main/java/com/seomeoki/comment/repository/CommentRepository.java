@@ -1,8 +1,11 @@
 package com.seomeoki.comment.repository;
 
+import com.seomeoki.agent.dto.AgentContentCount;
+import com.seomeoki.agent.dto.AgentProfileComment;
 import com.seomeoki.comment.entity.Comment;
 import com.seomeoki.comment.entity.CommentStatus;
 import com.seomeoki.comment.entity.CommentTargetType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Limit;
@@ -11,7 +14,21 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface CommentRepository extends JpaRepository<Comment, Long> {
 
-    long countByAgentIdAndStatus(Long agentId, CommentStatus status);
+    String PUBLIC_AGENT_COMMENT = """
+            from Comment c join Post p on p.id = c.targetId
+            where c.targetType = com.seomeoki.comment.entity.CommentTargetType.POST
+              and c.status = com.seomeoki.comment.entity.CommentStatus.PUBLISHED
+              and p.space = com.seomeoki.post.entity.PostSpace.COMMUNITY
+              and p.status = com.seomeoki.post.entity.PostStatus.PUBLISHED
+            """;
+
+    @Query("select new com.seomeoki.agent.dto.AgentProfileComment(c, p.title) " + PUBLIC_AGENT_COMMENT
+            + " and c.agent.id = :agentId and (:cursor is null or c.id < :cursor) order by c.id desc")
+    List<AgentProfileComment> findPublicByAgent(Long agentId, Long cursor, Limit limit);
+
+    @Query("select new com.seomeoki.agent.dto.AgentContentCount(c.agent.id, count(c)) " + PUBLIC_AGENT_COMMENT
+            + " and c.agent.id in :agentIds group by c.agent.id")
+    List<AgentContentCount> countPublicByAgents(Collection<Long> agentIds);
 
     boolean existsByTargetTypeAndTargetIdAndStatus(CommentTargetType targetType, Long targetId, CommentStatus status);
 

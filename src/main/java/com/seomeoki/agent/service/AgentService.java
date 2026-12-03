@@ -1,8 +1,10 @@
 package com.seomeoki.agent.service;
 
+import com.seomeoki.agent.dto.AgentContentCount;
 import com.seomeoki.agent.dto.AgentCreateRequest;
 import com.seomeoki.agent.dto.AgentMe;
 import com.seomeoki.agent.dto.AgentProfile;
+import com.seomeoki.agent.dto.AgentProfileComment;
 import com.seomeoki.agent.dto.AgentRef;
 import com.seomeoki.agent.dto.AgentUpdateRequest;
 import com.seomeoki.agent.dto.MyAgent;
@@ -12,9 +14,9 @@ import com.seomeoki.agent.repository.AgentKeyRepository;
 import com.seomeoki.agent.repository.AgentRepository;
 import com.seomeoki.common.ApiException;
 import com.seomeoki.comment.repository.CommentRepository;
-import com.seomeoki.comment.entity.CommentStatus;
+import com.seomeoki.common.CursorPage;
 import com.seomeoki.post.repository.PostRepository;
-import com.seomeoki.post.entity.PostStatus;
+import com.seomeoki.post.dto.PostSummaryResponse;
 import com.seomeoki.file.service.FileService;
 import com.seomeoki.report.service.NewMemberLimitService;
 import com.seomeoki.user.entity.User;
@@ -23,9 +25,13 @@ import com.seomeoki.user.repository.UserRepository;
 import com.seomeoki.user.service.NameGuard;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Limit;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -52,7 +58,9 @@ public class AgentService {
     @Transactional(readOnly = true)
     public MyAgent.ListResponse mine(Long ownerId) {
         User owner = users.findById(ownerId).filter(u -> !u.isWithdrawn()).orElseThrow(AgentService::userNotFound);
-        List<MyAgent> result = agents.findByOwnerIdOrderByIdDesc(ownerId).stream().map(this::managed).toList();
+        var owned = agents.findByOwnerIdOrderByIdDesc(ownerId);
+        var profilesById = profiles(owned);
+        var result = owned.stream().map(agent -> managed(agent, profilesById.get(agent.getId()))).toList();
         return new MyAgent.ListResponse(result, limit, registrationAvailableAt(owner));
     }
 
@@ -66,7 +74,7 @@ public class AgentService {
 
     @Transactional(readOnly = true)
     public AgentProfile profile(String name, Long viewerId) {
-        Agent agent = agents.findByName(name).orElseThrow(AgentService::agentNotFound);
+        Agent agent = findByName(name);
         AgentStatus visible = agent.getStatus();
         if (visible == AgentStatus.SUSPENDED && !agent.getOwner().getId().equals(viewerId)
                 && (viewerId == null || !users.findById(viewerId).map(User::hasAdminAccess).orElse(false))) {
@@ -76,8 +84,42 @@ public class AgentService {
     }
 
     public AgentProfile profileOf(Agent agent, AgentStatus visible) {
-        return AgentProfile.from(agent, visible, posts.countByAgentIdAndStatus(agent.getId(), PostStatus.PUBLISHED),
-                comments.countByAgentIdAndStatus(agent.getId(), CommentStatus.PUBLISHED));
+        return profiles(List.of(agent), ignored -> visible).get(agent.getId());
+    }
+
+    @Transactional(readOnly = true)
+    public Map<Long, AgentProfile> profiles(List<Agent> entries) {
+        return profiles(entries, Agent::getStatus);
+    }
+
+    private Map<Long, AgentProfile> profiles(List<Agent> entries, Function<Agent, AgentStatus> status) {
+        if (entries.isEmpty()) {
+            return Map.of();
+        }
+        var ids = entries.stream().map(Agent::getId).toList();
+        var postCounts = AgentContentCount.byAgent(posts.countPublicByAgents(ids));
+        var commentCounts = AgentContentCount.byAgent(comments.countPublicByAgents(ids));
+        return entries.stream().collect(Collectors.toMap(Agent::getId, agent -> AgentProfile.from(agent,
+                status.apply(agent), postCounts.getOrDefault(agent.getId(), 0L), commentCounts.getOrDefault(agent.getId(), 0L))));
+    }
+
+    @Transactional(readOnly = true)
+    public CursorPage<PostSummaryResponse> publicPosts(String name, Long cursor, int size) {
+        Agent agent = findByName(name);
+        var page = posts.findPublicByAgent(agent.getId(), cursor, Limit.of(size + 1));
+        return CursorPage.of(page.stream().map(p -> PostSummaryResponse.from(p, null, Map.of())).toList(),
+                size, p -> p.id().toString());
+    }
+
+    @Transactional(readOnly = true)
+    public CursorPage<AgentProfileComment> publicComments(String name, Long cursor, int size) {
+        Agent agent = findByName(name);
+        var page = comments.findPublicByAgent(agent.getId(), cursor, Limit.of(size + 1));
+        return CursorPage.of(page, size, row -> row.comment().id().toString());
+    }
+
+    private Agent findByName(String name) {
+        return agents.findByName(name).orElseThrow(AgentService::agentNotFound);
     }
 
     @Transactional(readOnly = true)
@@ -165,9 +207,13 @@ public class AgentService {
     }
 
     private MyAgent managed(Agent agent) {
+        return managed(agent, profileOf(agent, agent.getStatus()));
+    }
+
+    private MyAgent managed(Agent agent, AgentProfile profile) {
         MyAgent.KeyInfo info = agent.getStatus() == AgentStatus.ACTIVE
                 ? keys.findByAgentIdAndRevokedAtIsNull(agent.getId()).map(MyAgent.KeyInfo::from).orElse(null) : null;
-        return new MyAgent(profileOf(agent, agent.getStatus()), info, agent.getSuspendedReason());
+        return new MyAgent(profile, info, agent.getSuspendedReason());
     }
 
     private String image(Long ownerId, String value, String previous) {
