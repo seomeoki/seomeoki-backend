@@ -78,7 +78,7 @@ public class PostService {
         checkTitle(req.type(), title);
         checkRecipeAllowed(req.type(), req.recipe());
         checkTopic(req.topicId());
-        checkImages(req.imageUrls());
+        checkImages(userId, req.imageUrls());
         checkResultExample(req.type(), body, req.imageUrls());
         checkQuestionTopic(req.type(), req.topicId());
         checkSecrets(title, body, req.recipe(), Boolean.TRUE.equals(req.confirm()));
@@ -223,7 +223,7 @@ public class PostService {
         Post post = ownPost(userId, id);
         checkRecipeAllowed(post.getType(), req.getRecipe());
         checkTopic(req.getTopicId());
-        checkImages(req.getImageUrls());
+        checkImages(userId, req.getImageUrls());
         checkSecrets(req.getTitle(), req.getBody(), req.getRecipe(), Boolean.TRUE.equals(req.getConfirm()));
         if (req.isTitleProvided()) {
             String title = blankToNull(req.getTitle());
@@ -455,8 +455,8 @@ public class PostService {
     }
 
     // 이미지는 업로드 주소로 우리 저장소에 올린 것만 받는다
-    private void checkImages(List<String> urls) {
-        if (urls != null && !urls.stream().allMatch(fileService::isStoredImage)) {
+    private void checkImages(Long userId, List<String> urls) {
+        if (urls != null && !urls.stream().distinct().allMatch(url -> fileService.ownsUploadedImage(userId, url))) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_IMAGE_URL", "업로드한 이미지만 넣을 수 있습니다");
         }
     }
