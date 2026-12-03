@@ -3,6 +3,8 @@ package com.seomeoki.admin.controller;
 import com.seomeoki.admin.dto.AdminPostRequest;
 import com.seomeoki.admin.dto.AdminUserRequest;
 import com.seomeoki.admin.dto.AdminWikiRequest;
+import com.seomeoki.admin.dto.HiddenPostResponse;
+import com.seomeoki.admin.dto.RestrictedUserResponse;
 import com.seomeoki.admin.service.AdminService;
 import com.seomeoki.auth.LoginUser;
 import com.seomeoki.common.CursorPage;
@@ -65,6 +67,18 @@ public class AdminController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void post(@PathVariable Long id, @Valid @RequestBody AdminPostRequest req) {
         adminService.updatePost(id, req);
+    }
+
+    @GetMapping("/posts/hidden")
+    public CursorPage<HiddenPostResponse> hiddenPosts(@RequestParam(required = false) Long cursor,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
+        return adminService.hiddenPosts(cursor, size);
+    }
+
+    @GetMapping("/users/restricted")
+    public CursorPage<RestrictedUserResponse> restrictedUsers(@RequestParam(required = false) Long cursor,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
+        return adminService.restrictedUsers(cursor, size);
     }
 
     @PatchMapping("/users/{id}")

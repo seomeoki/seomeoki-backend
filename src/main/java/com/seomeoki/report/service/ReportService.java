@@ -3,11 +3,13 @@ package com.seomeoki.report.service;
 import com.seomeoki.comment.service.CommentService;
 import com.seomeoki.common.ApiException;
 import com.seomeoki.common.CursorPage;
+import com.seomeoki.common.ErrorResponse;
 import com.seomeoki.notification.NotificationTargetType;
 import com.seomeoki.notification.NotificationType;
 import com.seomeoki.notification.service.NotificationService;
 import com.seomeoki.post.service.PostService;
 import com.seomeoki.report.ReportAction;
+import com.seomeoki.report.ReportReason;
 import com.seomeoki.report.ReportStatus;
 import com.seomeoki.report.ReportTargetType;
 import com.seomeoki.report.dto.ReportCreateRequest;
@@ -52,6 +54,10 @@ public class ReportService {
 
     @Transactional
     public Long create(Long reporterId, ReportCreateRequest req) {
+        if (req.reason() == ReportReason.OTHER && (req.detail() == null || req.detail().isBlank())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "입력값을 확인해 주세요",
+                    List.of(new ErrorResponse.FieldError("detail", "기타 사유를 적어 주세요")));
+        }
         Long authorId = authorOf(req.targetType(), req.targetId());
         if (reporterId.equals(authorId)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "REPORT_SELF", "자신의 글이나 계정은 신고할 수 없습니다");
