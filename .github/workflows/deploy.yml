@@ -1,0 +1,74 @@
+name: Deploy
+
+# main의 CI가 통과한 커밋만 홈 서버에 배포한다
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  checks: read
+
+concurrency:
+  group: home-server-deploy
+  queue: max
+
+jobs:
+  deploy:
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # 수동 실행도 main에서 CI가 통과한 커밋만 배포한다
+      - name: CI 통과 확인
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" \
+            --jq '[.check_runs[] | select(.app.slug == "github-actions" and .name == "build" and .conclusion == "success")] | length')
+          test "$passed" -gt 0
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew bootJar
+      - name: 배포 묶음 만들기
+        run: |
+          mkdir bundle
+          cp deploy/* bundle/
+          cp "$(find build/libs -name '*.jar' ! -name '*-plain.jar')" bundle/app.jar
+      - name: 배포 직전 main 버전 확인
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ $(git rev-parse HEAD) == "$current" ]]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "더 최신 main이 있어 이번 배포를 건너뜁니다"
+          fi
+      - name: 홈 서버로 보내기
+        if: steps.release.outputs.current == 'true'
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/deploy_key
+          tar -cz -C bundle . | ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o ServerAliveInterval=15 -p "$DEPLOY_PORT" "jack@$DEPLOY_HOST" "$(git rev-parse HEAD)"
+      - if: always()
+        run: rm -f ~/.ssh/deploy_key

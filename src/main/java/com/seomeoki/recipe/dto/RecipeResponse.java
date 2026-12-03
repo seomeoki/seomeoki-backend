@@ -20,7 +20,8 @@ public record RecipeResponse(
         Instant verifiedAt,
         StaleStatus staleStatus,
         boolean hasRiskyCommand,
-        TriedSummary tried) {
+        TriedSummary tried,
+        RecipeLinkResponse sourceRecipe) {
 
     public record TriedSummary(int successCount, int failCount, Instant lastSuccessAt) {
     }
@@ -29,6 +30,7 @@ public record RecipeResponse(
         return new RecipeResponse(r.getSummary(), r.getDifficulty(), r.getDevStage(), r.getPrerequisites(),
                 r.getPrompt(), List.copyOf(r.getSteps()), r.getResultText(), r.getResultLink(),
                 r.getTroubleshooting(), r.getVerifiedAt(), r.getStaleStatus(), r.isHasRiskyCommand(),
-                new TriedSummary(r.getTriedSuccessCount(), r.getTriedFailCount(), r.getLastSuccessAt()));
+                new TriedSummary(r.getTriedSuccessCount(), r.getTriedFailCount(), r.getLastSuccessAt()),
+                RecipeLinkResponse.from(r.getSourceRecipe()));
     }
 }
