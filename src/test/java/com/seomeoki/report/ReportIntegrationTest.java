@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jayway.jsonpath.JsonPath;
 import com.seomeoki.IntegrationTest;
 import com.seomeoki.auth.LoginUser;
 import com.seomeoki.common.ApiException;
@@ -25,6 +26,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -140,6 +142,44 @@ class ReportIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.items[0].targetId").value(postId))
                 .andExpect(jsonPath("$.items[0].message").value("숨김. 사유: 광고 글"));
         handle(admin, first, "DELETE", "다시").andExpect(status().isConflict());
+    }
+
+    @Test
+    void commentReportLinksUseTheCurrentParentAddress() throws Exception {
+        Long admin = newUser(UserRole.ADMIN);
+        Long author = newUser(UserRole.MEMBER);
+        Long reporter = newUser(UserRole.MEMBER);
+        Long post = newPost(author);
+        String slug = "wiki-" + UUID.randomUUID().toString().substring(0, 8);
+        Long wiki = jdbc.queryForObject("insert into wiki_documents (slug, title, kind) values (?, ?, 'TERM') returning id",
+                Long.class, slug, slug);
+        Long postComment = reportedComment(author, reporter, "POST", post);
+        Long wikiComment = reportedComment(author, reporter, "WIKI", wiki);
+        String list = "/api/v1/admin/reports";
+        String initial = mvc.perform(get(list).with(login(admin)).param("size", "50"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(commentPath(initial, postComment)).isEqualTo("/posts/" + post + "#comment-" + postComment);
+        assertThat(commentPath(initial, wikiComment)).isEqualTo("/wiki/" + slug + "#comment-" + wikiComment);
+        jdbc.update("update posts set status = 'DELETED' where id = ?", post);
+        jdbc.update("update wiki_documents set slug = ? where id = ?", slug + "-1", wiki);
+        String json = mvc.perform(get(list).with(login(admin)).param("size", "50"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(commentPath(json, postComment)).isNull();
+        assertThat(commentPath(json, wikiComment)).isEqualTo("/wiki/" + slug + "-1#comment-" + wikiComment);
+    }
+
+    private static String commentPath(String json, long commentId) {
+        List<Map<String, Object>> items = JsonPath.read(json, "$.items");
+        Map<String, Object> report = items.stream().filter(item -> "COMMENT".equals(item.get("targetType"))
+                && ((Number) item.get("targetId")).longValue() == commentId).findFirst().orElseThrow();
+        return (String) report.get("targetPath");
+    }
+
+    private Long reportedComment(Long author, Long reporter, String type, Long target) throws Exception {
+        Long id = jdbc.queryForObject("insert into comments (target_type, target_id, author_id, body, status)"
+                + " values (?, ?, ?, '검토 댓글', 'PUBLISHED') returning id", Long.class, type, target, author);
+        report(reporter, "COMMENT", id, "ABUSE").andExpect(status().isCreated());
+        return id;
     }
 
     @Test
