@@ -1,6 +1,7 @@
 package com.seomeoki.tried;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -15,6 +16,7 @@ import com.seomeoki.tried.dto.TriedRequest;
 import com.seomeoki.tried.dto.TriedResponse;
 import com.seomeoki.tried.service.TriedService;
 import com.seomeoki.user.repository.UserRepository;
+import jakarta.persistence.EntityManager;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CyclicBarrier;
@@ -30,6 +32,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.transaction.support.TransactionTemplate;
 
 class TriedIntegrationTest extends IntegrationTest {
 
@@ -44,6 +47,12 @@ class TriedIntegrationTest extends IntegrationTest {
 
     @Autowired
     TriedService triedService;
+
+    @Autowired
+    TransactionTemplate transactions;
+
+    @Autowired
+    EntityManager entityManager;
 
     Long author;
     Long user;
@@ -105,6 +114,28 @@ class TriedIntegrationTest extends IntegrationTest {
         together(() -> triedService.create(user, recipe, success), () -> triedService.update(user, toUpdate, success),
                 () -> triedService.delete(user, toDelete));
         assertSummary(3, 1);
+    }
+
+    @Test
+    void waitingWriterIncludesTheFirstMembersCommittedResult() throws Exception {
+        Long other = userRepository.save(onboardedMember()).getId();
+        TriedRequest success = new TriedRequest(true, null, null, null, null);
+        TriedRequest failure = new TriedRequest(false, null, null, null, null);
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var waiting = transactions.execute(status -> {
+                triedService.create(user, recipe, success);
+                entityManager.flush();
+                int firstPid = jdbc.sql("select pg_backend_pid()").query(Integer.class).single();
+                var pending = pool.submit(() -> triedService.create(other, recipe, failure));
+                // 두 번째 회원의 쓰기가 실제로 대기 중일 때 첫 트랜잭션을 끝낸다
+                await().atMost(10, TimeUnit.SECONDS).until(() -> jdbc.sql(
+                        "select exists (select 1 from pg_stat_activity where ? = any(pg_blocking_pids(pid)))")
+                        .param(firstPid).query(Boolean.class).single());
+                return pending;
+            });
+            waiting.get(10, TimeUnit.SECONDS);
+        }
+        assertSummary(1, 1);
     }
 
     private List<TriedResponse> assertSummary(int successes, int failures) throws Exception {
