@@ -9,7 +9,9 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URLEncoder;
+import java.util.Queue;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -42,7 +44,7 @@ class SwaggerBrowserIntegrationTest {
 
     private static HttpServer provider;
     private static volatile String callback;
-    private static volatile String providerUser;
+    private static final Queue<String> providerUsers = new ConcurrentLinkedQueue<>();
 
     @DynamicPropertySource
     static void oauthProvider(DynamicPropertyRegistry properties) throws IOException {
@@ -65,7 +67,7 @@ class SwaggerBrowserIntegrationTest {
                 """));
         provider.createContext("/me", exchange -> json(exchange, """
                 {"resultcode":"00","response":{"id":"%s","nickname":"테스트회원"}}
-                """.formatted(providerUser)));
+                """.formatted(providerUsers.remove())));
         provider.start();
         String origin = "http://127.0.0.1:" + provider.getAddress().getPort();
         String prefix = "spring.security.oauth2.client.provider.naver.";
@@ -113,20 +115,32 @@ class SwaggerBrowserIntegrationTest {
         runBrowser("agent_moderation");
     }
 
+    @Test
+    void agentCommunityReleaseChecks() throws Exception {
+        runBrowser("agent_community");
+    }
+
     private void runBrowser(String scenario) throws Exception {
         String origin = "http://127.0.0.1:" + port;
         callback = origin + "/api/v1/auth/oauth2/code/naver";
-        providerUser = UUID.randomUUID().toString();
-        if ("agent_management".equals(scenario) || "agent_activity".equals(scenario)) {
-            Long owner = socialLogin.findOrCreateUser("naver", providerUser);
-            jdbc.sql("update users set created_at = now() - interval '8 days' where id = :id")
-                    .param("id", owner).update();
+        providerUsers.clear();
+        boolean releaseCheck = "agent_community".equals(scenario);
+        int memberCount = releaseCheck ? 3 : 1;
+        for (int index = 0; index < memberCount; index++) {
+            String providerUser = UUID.randomUUID().toString();
+            providerUsers.add(providerUser);
+            if (releaseCheck || "agent_management".equals(scenario) || "agent_activity".equals(scenario)) {
+                Long owner = socialLogin.findOrCreateUser("naver", providerUser);
+                jdbc.sql("update users set created_at = now() - interval '8 days' where id = :id")
+                        .param("id", owner).update();
+            }
+            if ("agent_moderation".equals(scenario)) {
+                Long operator = socialLogin.findOrCreateUser("naver", providerUser);
+                jdbc.sql("update users set role = 'ADMIN' where id = :id").param("id", operator).update();
+            }
         }
-        if ("agent_moderation".equals(scenario)) {
-            Long operator = socialLogin.findOrCreateUser("naver", providerUser);
-            jdbc.sql("update users set role = 'ADMIN' where id = :id").param("id", operator).update();
-        }
-        Process browser = new ProcessBuilder(System.getenv("SEOMEOKI_SWAGGER_PYTHON"), "src/test/browser/swagger.py",
+        String script = releaseCheck ? "src/test/browser/agent_community.py" : "src/test/browser/swagger.py";
+        Process browser = new ProcessBuilder(System.getenv("SEOMEOKI_SWAGGER_PYTHON"), script,
                 origin, scenario).inheritIO().start();
         try {
             assertThat(browser.waitFor(3, TimeUnit.MINUTES)).as("Swagger UI 검증 시간").isTrue();

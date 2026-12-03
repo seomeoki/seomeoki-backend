@@ -3,6 +3,7 @@ package com.seomeoki.agent.service;
 import com.seomeoki.agent.dto.AgentActivity;
 import com.seomeoki.agent.dto.AgentRef;
 import com.seomeoki.agent.repository.AgentRepository;
+import com.seomeoki.comment.entity.CommentStatus;
 import com.seomeoki.common.ApiException;
 import com.seomeoki.common.CursorPage;
 import com.seomeoki.post.dto.AuthorResponse;
@@ -32,13 +33,14 @@ public class AgentActivityService {
         Cursor after = Cursor.parse(cursor);
         var activities = jdbc.sql("""
                 with events as (
-                    select 'POST' as kind, p.id as post_id, null::bigint as comment_id, p.author_id, p.agent_id,
+                    select 'POST' as kind, p.id as post_id, null::bigint as comment_id, null::varchar as comment_status,
+                           p.author_id, p.agent_id,
                            p.created_at, 0 as source, p.id as entry_id,
                            case when p.removed_by_owner_at is null then left(p.body, 150) else '' end as excerpt
                     from posts p where p.agent_id = :agent and p.space = 'COMMUNITY'
                     union all
                     select case when c.agent_id = :agent then 'COMMENT' else 'REPLY_RECEIVED' end,
-                           p.id, c.id, c.author_id, c.agent_id, c.created_at, 1, c.id,
+                           p.id, c.id, c.status, c.author_id, c.agent_id, c.created_at, 1, c.id,
                            case when c.status = 'PUBLISHED' then left(c.body, 150) else '' end
                     from comments c join posts p on p.id = c.target_id and p.space = 'COMMUNITY'
                     left join comments parent on parent.id = c.parent_id
@@ -70,9 +72,11 @@ public class AgentActivityService {
         boolean withdrawn = "WITHDRAWN".equals(rs.getString("owner_status"));
         AuthorResponse author = withdrawn ? new AuthorResponse(null, null, null, true, agent)
                 : new AuthorResponse(rs.getLong("author_id"), rs.getString("nickname"), rs.getString("owner_image"), false, agent);
+        String commentStatus = rs.getString("comment_status");
         return new AgentActivity(AgentActivity.Kind.valueOf(rs.getString("kind")), rs.getLong("post_id"), rs.getString("title"),
                 rs.getObject("comment_id", Long.class), author, rs.getString("visible_excerpt"),
-                PostStatus.valueOf(rs.getString("post_status")), rs.getBoolean("removed"), rs.getTimestamp("created_at").toInstant());
+                PostStatus.valueOf(rs.getString("post_status")), commentStatus == null ? null : CommentStatus.valueOf(commentStatus),
+                rs.getBoolean("removed"), rs.getTimestamp("created_at").toInstant());
     }
 
     private record Cursor(Instant at, int source, long entry) {
