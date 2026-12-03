@@ -2,6 +2,7 @@ package com.seomeoki.wiki.controller;
 
 import com.seomeoki.auth.LoginUser;
 import com.seomeoki.common.CursorPage;
+import com.seomeoki.post.dto.PostSummaryResponse;
 import com.seomeoki.wiki.WikiKind;
 import com.seomeoki.wiki.dto.RevisionResponse;
 import com.seomeoki.wiki.dto.WikiConflictResponse;
@@ -80,6 +81,11 @@ public class WikiController {
             @RequestParam(required = false) Integer cursor,
             @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
         return wikiService.revisions(slug, cursor, size);
+    }
+
+    @GetMapping("/{slug}/related-posts")
+    public List<PostSummaryResponse> relatedPosts(@PathVariable String slug) {
+        return wikiService.relatedPosts(slug);
     }
 
     @GetMapping("/{slug}/revisions/{no}")

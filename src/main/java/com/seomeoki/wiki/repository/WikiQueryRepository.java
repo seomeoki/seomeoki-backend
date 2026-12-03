@@ -31,6 +31,25 @@ public class WikiQueryRepository {
         this.jdbc = jdbc;
     }
 
+    public List<Long> findRelatedPostIds(Long documentId, String title) {
+        return jdbc.sql("""
+                        with matched_tools as (
+                            select id from tools where active and lower(name) = lower(:title)
+                        )
+                        select p.id from posts p
+                        where p.status = 'PUBLISHED' and p.type in ('RECIPE', 'QUESTION')
+                          and not exists (select 1 from wiki_sources s
+                                          where s.document_id = :document and s.post_id = p.id)
+                          and (exists (select 1 from post_tools pt join matched_tools t on t.id = pt.tool_id
+                                       where pt.post_id = p.id)
+                               or (not exists (select 1 from matched_tools)
+                                   and strpos(lower(p.title), lower(:title)) > 0))
+                        order by p.id desc limit 3
+                        """)
+                .param("document", documentId).param("title", title)
+                .query(Long.class).list();
+    }
+
     // 예약 주소와 숫자 접미사 주소가 동시에 배정되지 않도록 한다
     public void lockReservedSlug(String slug) {
         jdbc.sql("select pg_advisory_xact_lock(hashtext('wiki_slug'), hashtext(:slug))")

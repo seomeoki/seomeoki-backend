@@ -3,6 +3,8 @@ package com.seomeoki.wiki.service;
 import com.seomeoki.common.ApiException;
 import com.seomeoki.common.CursorPage;
 import com.seomeoki.common.SecretScanner;
+import com.seomeoki.post.dto.PostSummaryResponse;
+import com.seomeoki.post.service.PostService;
 import com.seomeoki.wiki.WikiKind;
 import com.seomeoki.wiki.dto.RevisionResponse;
 import com.seomeoki.wiki.dto.WikiCreateRequest;
@@ -34,12 +36,14 @@ public class WikiService {
     private final WikiDocumentRepository documentRepository;
     private final WikiRevisionRepository revisionRepository;
     private final WikiQueryRepository queryRepository;
+    private final PostService postService;
 
     public WikiService(WikiDocumentRepository documentRepository, WikiRevisionRepository revisionRepository,
-            WikiQueryRepository queryRepository) {
+            WikiQueryRepository queryRepository, PostService postService) {
         this.documentRepository = documentRepository;
         this.revisionRepository = revisionRepository;
         this.queryRepository = queryRepository;
+        this.postService = postService;
     }
 
     // 제목의 공백을 하이픈으로 바꾸고 영문은 소문자로 둔다
@@ -130,6 +134,12 @@ public class WikiService {
         List<RevisionResponse> fetched = queryRepository.findRecentRevisions(
                 cursor == null ? Long.MAX_VALUE : cursor, size + 1);
         return CursorPage.of(fetched, size, r -> String.valueOf(r.id()));
+    }
+
+    @Transactional(readOnly = true)
+    public List<PostSummaryResponse> relatedPosts(String slug) {
+        WikiDocument doc = find(slug);
+        return postService.summaries(queryRepository.findRelatedPostIds(doc.getId(), doc.getTitle()));
     }
 
     @Transactional(readOnly = true)
