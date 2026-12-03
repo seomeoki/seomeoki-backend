@@ -3,6 +3,8 @@ package com.seomeoki.wiki.service;
 import com.seomeoki.common.ApiException;
 import com.seomeoki.common.CursorPage;
 import com.seomeoki.common.SecretScanner;
+import com.seomeoki.post.dto.PostSummaryResponse;
+import com.seomeoki.post.service.PostService;
 import com.seomeoki.wiki.WikiKind;
 import com.seomeoki.wiki.dto.RevisionResponse;
 import com.seomeoki.wiki.dto.WikiCreateRequest;
@@ -19,6 +21,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -27,15 +31,19 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class WikiService {
 
+    private static final Set<String> RESERVED_SLUGS = Set.of("new", "recent");
+
     private final WikiDocumentRepository documentRepository;
     private final WikiRevisionRepository revisionRepository;
     private final WikiQueryRepository queryRepository;
+    private final PostService postService;
 
     public WikiService(WikiDocumentRepository documentRepository, WikiRevisionRepository revisionRepository,
-            WikiQueryRepository queryRepository) {
+            WikiQueryRepository queryRepository, PostService postService) {
         this.documentRepository = documentRepository;
         this.revisionRepository = revisionRepository;
         this.queryRepository = queryRepository;
+        this.postService = postService;
     }
 
     // 제목의 공백을 하이픈으로 바꾸고 영문은 소문자로 둔다
@@ -46,19 +54,40 @@ public class WikiService {
     @Transactional
     public WikiDocumentResponse create(Long editorId, WikiCreateRequest req) {
         scan(req.body(), req.summary(), Boolean.TRUE.equals(req.confirm()));
-        String slug = slugOf(req.title());
-        if (documentRepository.existsBySlug(slug)) {
-            throw new ApiException(HttpStatus.CONFLICT, "WIKI_SLUG_TAKEN", "같은 이름의 문서가 이미 있습니다");
-        }
+        String slug = availableSlug(slugOf(req.title()));
         WikiDocument doc;
         try {
             doc = documentRepository.saveAndFlush(WikiDocument.create(slug, req.title().trim(), req.kind()));
         } catch (DataIntegrityViolationException e) {
-            throw new ApiException(HttpStatus.CONFLICT, "WIKI_SLUG_TAKEN", "같은 이름의 문서가 이미 있습니다");
+            throw new WikiSlugTakenException(slug);
         }
         revisionRepository.save(WikiRevision.of(doc.getId(), editorId, doc.nextRevision(), req.body(),
                 req.summary(), null));
         return get(slug);
+    }
+
+    private String availableSlug(String requested) {
+        String prefix = requested.split("-", 2)[0];
+        if (RESERVED_SLUGS.contains(prefix)) {
+            queryRepository.lockReservedSlug(prefix);
+        }
+        if (!RESERVED_SLUGS.contains(requested)) {
+            if (documentRepository.existsBySlug(requested)) {
+                throw new WikiSlugTakenException(requested);
+            }
+            return requested;
+        }
+        Optional<WikiDocument> existing = documentRepository.findByTitleIgnoreCase(requested);
+        if (existing.isPresent()) {
+            throw new WikiSlugTakenException(existing.get().getSlug());
+        }
+        int suffix = 1;
+        String candidate = requested + "-" + suffix;
+        while (documentRepository.existsBySlug(candidate)) {
+            suffix++;
+            candidate = requested + "-" + suffix;
+        }
+        return candidate;
     }
 
     @Transactional(readOnly = true)
@@ -108,6 +137,12 @@ public class WikiService {
     }
 
     @Transactional(readOnly = true)
+    public List<PostSummaryResponse> relatedPosts(String slug) {
+        WikiDocument doc = find(slug);
+        return postService.summaries(queryRepository.findRelatedPostIds(doc.getId(), doc.getTitle()));
+    }
+
+    @Transactional(readOnly = true)
     public CursorPage<RevisionResponse> revisions(String slug, Integer cursor, int size) {
         List<RevisionResponse> fetched = queryRepository.findRevisions(find(slug).getId(),
                 cursor == null ? Integer.MAX_VALUE : cursor, size + 1);
@@ -132,6 +167,11 @@ public class WikiService {
     @Transactional
     public void removeSource(boolean admin, String slug, Long postId) {
         queryRepository.removeSource(writable(find(slug), admin).getId(), postId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<WikiSummaryResponse> bySourcePost(Long postId) {
+        return queryRepository.findBySourcePost(postId);
     }
 
     // 주제별 공간의 관련 위키 문서. 위키에는 주제가 없어 근거 글의 주제로 묶는다

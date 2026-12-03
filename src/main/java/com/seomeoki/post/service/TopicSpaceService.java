@@ -39,9 +39,9 @@ public class TopicSpaceService {
         TaxonomyItem topic = taxonomyService.topics().stream().filter(t -> t.slug().equals(slug)).findFirst()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "TOPIC_NOT_FOUND", "주제를 찾을 수 없습니다"));
         var recipes = postService.list(null,
-                new PostListQuery("all", "popular", PostType.RECIPE, slug, null, false, null, SIZE)).items();
+                new PostListQuery("all", "popular", PostType.RECIPE, slug, null, null, false, null, SIZE)).items();
         var questions = postService.list(null,
-                new PostListQuery("all", "latest", PostType.QUESTION, slug, null, true, null, SIZE)).items();
+                new PostListQuery("all", "latest", PostType.QUESTION, slug, null, null, true, null, SIZE)).items();
         return new TopicSpaceResponse(topic, recipes, activePeople(topic.id()), questions,
                 wikiService.recentByTopic(topic.id(), SIZE));
     }
