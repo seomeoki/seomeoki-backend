@@ -17,6 +17,13 @@ import com.seomeoki.report.service.NewMemberLimitService;
 import com.seomeoki.user.entity.User;
 import com.seomeoki.user.entity.UserRole;
 import com.seomeoki.user.repository.UserRepository;
+import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -296,6 +303,51 @@ class ReportIntegrationTest extends IntegrationTest {
             newPost(old);
         }
         newMemberLimitService.checkPostAllowed(old, "https://a.com https://b.com https://c.com");
+    }
+
+    @Test
+    void postLimitReturnsTheFirstWritableInstantEvenWhenOverQuota() throws Exception {
+        Long member = newUser(UserRole.MEMBER);
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        for (long ageHours : List.of(19L, 12L, 8L, 1L)) {
+            jdbc.update("update posts set created_at = ?, status = 'DELETED' where id = ?",
+                    Timestamp.from(now.minus(Duration.ofHours(ageHours))), newPost(member));
+        }
+        assertPostRetryAt(member, now.plus(Duration.ofHours(12)));
+        Instant membershipEnds = now.plusSeconds(1800);
+        jdbc.update("update users set created_at = ? where id = ?",
+                Timestamp.from(membershipEnds.minus(Duration.ofDays(7))), member);
+        assertPostRetryAt(member, membershipEnds);
+
+        jdbc.update("update users set created_at = ? where id = ?", Timestamp.from(now.minus(Duration.ofDays(8))), member);
+        writeStory(member, "다시 작성").andExpect(status().isCreated());
+    }
+
+    @Test
+    void linkLimitKeepsItsExistingErrorShape() throws Exception {
+        Long member = newUser(UserRole.MEMBER);
+        writeStory(member, "https://a.example https://b.example https://c.example")
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("NEW_MEMBER_LINK_LIMIT"))
+                .andExpect(jsonPath("$.retryAt").doesNotHaveJsonPath());
+    }
+
+    private void assertPostRetryAt(Long member, Instant expected) throws Exception {
+        Instant before = Instant.now();
+        var response = writeStory(member, "하루 한도 확인").andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("NEW_MEMBER_POST_LIMIT"))
+                .andExpect(jsonPath("$.fieldErrors").isEmpty())
+                .andExpect(jsonPath("$.retryAt").value(expected.toString()))
+                .andReturn().getResponse();
+        String localTime = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss").withZone(ZoneId.of("Asia/Seoul")).format(expected);
+        assertThat(response.getContentAsString(StandardCharsets.UTF_8)).contains(localTime + "(한국 시각)");
+        assertThat(Long.parseLong(response.getHeader("Retry-After"))).isBetween(
+                Duration.between(Instant.now(), expected).getSeconds(), Duration.between(before, expected).getSeconds() + 1);
+    }
+
+    private ResultActions writeStory(Long author, String body) throws Exception {
+        return mvc.perform(post("/api/v1/posts").with(login(author)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"type\":\"STORY\",\"body\":\"" + body + "\"}"));
     }
 
     private ResultActions report(Long user, String type, Long id, String reason) throws Exception {
