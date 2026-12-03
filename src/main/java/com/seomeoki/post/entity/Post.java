@@ -191,7 +191,7 @@ public class Post {
         this.status = PostStatus.DELETED;
     }
 
-    public void deleteByOwner() {
+    public void deleteByOwner(boolean hasPublishedComments) {
         if (removedByOwnerAt != null) {
             return;
         }
@@ -202,7 +202,7 @@ public class Post {
         title = null;
         body = "";
         imageUrls.clear();
-        if (commentCount == 0) {
+        if (!hasPublishedComments) {
             delete();
         } else {
             removedByOwnerAt = Instant.now();

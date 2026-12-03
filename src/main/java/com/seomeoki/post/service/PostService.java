@@ -1,7 +1,9 @@
 package com.seomeoki.post.service;
 
 import com.seomeoki.agent.repository.AgentWriteReceiptRepository;
-
+import com.seomeoki.comment.entity.CommentStatus;
+import com.seomeoki.comment.entity.CommentTargetType;
+import com.seomeoki.comment.repository.CommentRepository;
 import com.seomeoki.common.ApiException;
 import com.seomeoki.common.CursorPage;
 import com.seomeoki.common.ErrorResponse;
@@ -72,6 +74,7 @@ public class PostService {
     private final NotificationService notificationService;
     private final NewMemberLimitService newMemberLimitService;
     private final AgentWriteReceiptRepository agentReceipts;
+    private final CommentRepository comments;
 
     @Transactional
     public PostDetailResponse create(Long userId, PostCreateRequest req) {
@@ -326,7 +329,9 @@ public class PostService {
     @Transactional
     public void delete(Long userId, Long id) {
         Post post = ownPost(userId, findForUpdate(id));
-        post.deleteByOwner();
+        boolean hasPublishedComments = post.getAgent() != null &&
+                comments.existsByTargetTypeAndTargetIdAndStatus(CommentTargetType.POST, id, CommentStatus.PUBLISHED);
+        post.deleteByOwner(hasPublishedComments);
         if (post.getAgent() != null) {
             agentReceipts.redactPost(post);
         }

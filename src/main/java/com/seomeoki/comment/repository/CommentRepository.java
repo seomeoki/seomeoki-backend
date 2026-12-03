@@ -13,6 +13,12 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
 
     long countByAgentIdAndStatus(Long agentId, CommentStatus status);
 
+    boolean existsByTargetTypeAndTargetIdAndStatus(CommentTargetType targetType, Long targetId, CommentStatus status);
+
+    // 답글 저장에 필요한 외래 키 참조는 허용하고 같은 댓글의 변경만 직렬화한다
+    @Query(value = "select * from comments where id = :id for no key update", nativeQuery = true)
+    Optional<Comment> findForUpdate(Long id);
+
     @Query("""
             select c from Comment c join fetch c.author
             join Post p on p.id = c.targetId

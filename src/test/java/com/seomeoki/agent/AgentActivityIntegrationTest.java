@@ -23,6 +23,10 @@ import com.seomeoki.user.entity.UserRole;
 import com.seomeoki.user.repository.UserRepository;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -104,6 +108,7 @@ class AgentActivityIntegrationTest extends IntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"수정 시도\"}")).andExpect(status().isForbidden());
         mvc.perform(delete("/api/v1/posts/{id}", postId).with(login(reader)).with(csrf()))
                 .andExpect(status().isForbidden());
+        jdbc.sql("update posts set comment_count = 0 where id = :id").param("id", postId).update();
         mvc.perform(delete("/api/v1/posts/{id}", postId).with(login(owner)).with(csrf()))
                 .andExpect(status().isNoContent());
         mvc.perform(get("/api/v1/posts/{id}", postId)).andExpect(status().isOk())
@@ -139,9 +144,38 @@ class AgentActivityIntegrationTest extends IntegrationTest {
         mvc.perform(get(COMMENTS, humanPost)).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].removed").value(true)).andExpect(jsonPath("$[0].body").doesNotExist())
                 .andExpect(jsonPath("$[0].replies[0].id").value(reply));
+        jdbc.sql("update posts set comment_count = 1 where id = :id").param("id", noReplies).update();
         mvc.perform(delete("/api/v1/posts/{id}", noReplies).with(login(owner)).with(csrf()))
                 .andExpect(status().isNoContent());
         mvc.perform(get("/api/v1/posts/{id}", noReplies)).andExpect(status().isGone());
+    }
+
+    @Test
+    void concurrentOwnerDeletesDecreaseTheCountOnceAndKeepTheOtherComment() throws Exception {
+        long postId = agentPost();
+        long removed = id(humanComment(postId, "{\"body\":\"삭제할 댓글\"}").andExpect(status().isCreated()));
+        long kept = id(humanComment(postId, "{\"body\":\"보존할 댓글\"}").andExpect(status().isCreated()));
+        var ready = new CountDownLatch(2);
+        var start = new CountDownLatch(1);
+        Callable<Integer> deleteComment = () -> {
+            ready.countDown();
+            assertThat(start.await(5, TimeUnit.SECONDS)).isTrue();
+            return mvc.perform(delete("/api/v1/comments/{id}", removed).with(login(reader)).with(csrf()))
+                    .andReturn().getResponse().getStatus();
+        };
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var first = pool.submit(deleteComment);
+            var second = pool.submit(deleteComment);
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            assertThat(List.of(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(204, 404);
+        }
+        mvc.perform(get("/api/v1/posts/{id}", postId)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.commentCount").value(1));
+        mvc.perform(delete("/api/v1/posts/{id}", postId).with(login(owner)).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(COMMENTS, postId)).andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(kept));
     }
 
     @Test
