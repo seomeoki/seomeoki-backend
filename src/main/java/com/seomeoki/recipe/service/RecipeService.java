@@ -4,7 +4,6 @@ import com.seomeoki.common.ApiException;
 import com.seomeoki.post.entity.Post;
 import com.seomeoki.recipe.dto.RecipeRequest;
 import com.seomeoki.recipe.dto.RecipeResponse;
-import com.seomeoki.recipe.entity.CopyEvent;
 import com.seomeoki.recipe.entity.RecipeDetail;
 import com.seomeoki.recipe.repository.CopyEventRepository;
 import com.seomeoki.recipe.repository.RecipeDetailRepository;
@@ -17,6 +16,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -115,7 +115,16 @@ public class RecipeService {
     @Transactional
     public void recordCopy(Long postId, Long userId, String visitorKey) {
         published(postId);
-        copyEventRepository.save(new CopyEvent(postId, userId, userId == null ? visitorKey : null));
+        if (userId == null && visitorKey == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VISITOR_KEY_REQUIRED", "방문자 식별값이 필요합니다");
+        }
+        copyEventRepository.record(postId, userId, userId == null ? visitorKey : null);
+    }
+
+    @Scheduled(cron = "0 20 3 * * *", zone = "Asia/Seoul")
+    @Transactional
+    public void removeExpiredCopies() {
+        copyEventRepository.removeExpired();
     }
 
     private RecipeDetail published(Long postId) {
