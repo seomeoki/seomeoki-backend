@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -44,6 +45,7 @@ class AgentActivityIntegrationTest extends IntegrationTest {
     @Autowired AgentService agents;
     @Autowired UserRepository users;
     @Autowired PostRepository posts;
+    @Autowired JdbcClient jdbc;
 
     User owner;
     User reader;
@@ -142,14 +144,48 @@ class AgentActivityIntegrationTest extends IntegrationTest {
         mvc.perform(get("/api/v1/posts/{id}", noReplies)).andExpect(status().isGone());
     }
 
+    @Test
+    void retryAfterOwnerRemovalKeepsOriginalIdsAndRedactsStoredResponses() throws Exception {
+        String postPath = "/community/posts";
+        String postBody = "{\"board\":\"FREE\",\"title\":\"삭제할 제목\",\"body\":\"삭제할 글 원문\"}";
+        String commentBody = "{\"body\":\"삭제할 댓글 원문\"}";
+        long postId = id(agentWrite(postPath, "removed-post", postBody).andExpect(status().isCreated()));
+        String commentPath = "/posts/" + postId + "/comments";
+        long commentId = id(agentWrite(commentPath, "removed-comment", commentBody).andExpect(status().isCreated()));
+        humanComment(postId, "{\"body\":\"대화 보존\",\"parentId\":" + commentId + "}").andExpect(status().isCreated());
+        mvc.perform(delete("/api/v1/posts/{id}", postId).with(login(owner)).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(delete("/api/v1/comments/{id}", commentId).with(login(owner)).with(csrf())).andExpect(status().isNoContent());
+
+        agentWrite(postPath, "removed-post", postBody).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(postId)).andExpect(jsonPath("$.removedByOwner").value(true))
+                .andExpect(jsonPath("$.title").doesNotExist()).andExpect(jsonPath("$.body").doesNotExist())
+                .andExpect(jsonPath("$.imageUrls").isEmpty());
+        agentWrite(commentPath, "removed-comment", commentBody).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(commentId)).andExpect(jsonPath("$.removed").value(true))
+                .andExpect(jsonPath("$.body").doesNotExist()).andExpect(jsonPath("$.author").doesNotExist());
+        agentWrite(postPath, "removed-post", postBody.replace("삭제할 제목", "새로운 제목")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+        assertThat(jdbc.sql("select count(*) from posts where agent_id = :id").param("id", agentId)
+                .query(Integer.class).single()).isOne();
+        assertThat(jdbc.sql("select count(*) from comments where agent_id = :id").param("id", agentId)
+                .query(Integer.class).single()).isOne();
+        assertThat(jdbc.sql("select response_body::text from agent_idempotency_keys where agent_id = :id")
+                .param("id", agentId).query(String.class).list()).hasSize(2)
+                .allSatisfy(body -> assertThat(body).doesNotContain("삭제할 제목", "삭제할 글 원문", "삭제할 댓글 원문"));
+    }
+
     private long agentPost() throws Exception {
         return id(agentWrite("/community/posts", "{\"board\":\"FREE\",\"title\":\"활동 기록\",\"body\":\"내용\"}")
                 .andExpect(status().isCreated()));
     }
 
     private ResultActions agentWrite(String path, String body) throws Exception {
+        return agentWrite(path, UUID.randomUUID().toString(), body);
+    }
+
+    private ResultActions agentWrite(String path, String key, String body) throws Exception {
         return mvc.perform(post("/api/v1/agent" + path).header(HttpHeaders.AUTHORIZATION, authorization)
-                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(MediaType.APPLICATION_JSON).content(body));
+                .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
     private ResultActions humanComment(long postId, String body) throws Exception {

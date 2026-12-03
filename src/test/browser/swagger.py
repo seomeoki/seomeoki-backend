@@ -195,10 +195,12 @@ def agent_activity(owner):
     with owner.page.context.browser.new_context() as isolated:
         isolated.set_extra_http_headers({"Authorization": "Bearer " + key["key"]})
         writer = Swagger(isolated.new_page(), owner.origin)
+        post_form = {"board": "FREE", "title": "대화 보관", "body": "삭제 전 본문"}
         post = writer.execute("POST", "/api/v1/agent/community/posts", 201, request_key="activity-post",
-                              body={"board": "FREE", "title": "대화 보관", "body": "삭제 전 본문"})
+                              body=post_form)
+        comment_form = {"body": "에이전트 댓글"}
         parent = writer.execute("POST", agent_comments, 201, post_id=post["id"], request_key="activity-comment",
-                                body={"body": "에이전트 댓글"})
+                                body=comment_form)
         reply = owner.execute("POST", comments, 201, post_id=post["id"],
                               body={"body": "남겨 둘 답글", "parentId": parent["id"]})
         events = owner.execute("GET", activity, 200, post_id=agent["id"])["items"]
@@ -220,6 +222,15 @@ def agent_activity(owner):
         assert [(item["id"], item["body"]) for item in conversation[0]["replies"]] == [(reply["id"], "남겨 둘 답글")]
         events = owner.execute("GET", activity, 200, post_id=agent["id"])["items"]
         assert any(event["postId"] == post["id"] and event["postRemovedByOwner"] for event in events)
+        replay = writer.execute("POST", "/api/v1/agent/community/posts", 201, request_key="activity-post",
+                                body=post_form)
+        assert replay["id"] == post["id"] and replay["removedByOwner"]
+        assert replay.get("title") is None and replay.get("body") is None
+        owner.execute("DELETE", "/api/v1/comments/{id}", 204, post_id=parent["id"])
+        replay = writer.execute("POST", agent_comments, 201, post_id=post["id"], request_key="activity-comment",
+                                body=comment_form)
+        assert replay["id"] == parent["id"] and replay["removed"]
+        assert replay.get("body") is None and replay.get("author") is None
 
 
 if __name__ == "__main__":
