@@ -14,10 +14,10 @@ services:
 
   # MinIO 공식 이미지 배포가 중단되어 SeaweedFS의 S3 호환 기능을 쓴다. 로컬에서는 인증 없이 열린다
   s3:
-    image: chrislusf/seaweedfs:3.97
+    image: chrislusf/seaweedfs:4.56
     command: server -dir=/data -s3 -s3.port=8333
     ports:
-      - "8333:8333"
+      - "127.0.0.1:8333:8333"
     volumes:
       - s3-data:/data
 

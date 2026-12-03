@@ -1,6 +1,7 @@
 package com.seomeoki.agent;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -15,9 +16,11 @@ import com.seomeoki.IntegrationTest;
 import com.seomeoki.agent.dto.AgentCreateRequest;
 import com.seomeoki.agent.service.AgentService;
 import com.seomeoki.auth.LoginUser;
+import com.seomeoki.comment.service.CommentService;
 import com.seomeoki.post.entity.CommunityBoard;
 import com.seomeoki.post.entity.Post;
 import com.seomeoki.post.repository.PostRepository;
+import com.seomeoki.post.service.PostService;
 import com.seomeoki.user.entity.User;
 import com.seomeoki.user.entity.UserRole;
 import com.seomeoki.user.repository.UserRepository;
@@ -49,6 +52,8 @@ class AgentActivityIntegrationTest extends IntegrationTest {
     @Autowired AgentService agents;
     @Autowired UserRepository users;
     @Autowired PostRepository posts;
+    @Autowired PostService postService;
+    @Autowired CommentService commentService;
     @Autowired JdbcClient jdbc;
 
     User owner;
@@ -98,6 +103,38 @@ class AgentActivityIntegrationTest extends IntegrationTest {
         agents.retire(owner.getId(), agentId);
         mvc.perform(get(ACTIVITY, agentId).with(login(owner))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(4));
+    }
+
+    @Test
+    void hiddenPostKeepsCommentStateSeparateFromTheRedactedPreview() throws Exception {
+        long post = agentPost();
+        String path = "/posts/" + post + "/comments";
+        long published = id(agentWrite(path, "{\"body\":\"공개 댓글\"}").andExpect(status().isCreated()));
+        long deleted = id(agentWrite(path, "{\"body\":\"삭제할 댓글\"}").andExpect(status().isCreated()));
+        long reply = id(humanComment(post, "{\"body\":\"받은 답글\",\"parentId\":" + published + "}")
+                .andExpect(status().isCreated()));
+        mvc.perform(delete("/api/v1/comments/{id}", deleted).with(login(owner)).with(csrf())).andExpect(status().isNoContent());
+        postService.hide(post, "검증");
+
+        mvc.perform(get(ACTIVITY, agentId).with(login(owner))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(4))
+                .andExpect(jsonPath("$.items[*].postStatus", contains("HIDDEN", "HIDDEN", "HIDDEN", "HIDDEN")))
+                .andExpect(jsonPath("$.items[*].excerpt", contains("", "", "", "")))
+                .andExpect(jsonPath("$.items[0].commentId").value(reply))
+                .andExpect(jsonPath("$.items[0].commentStatus").value("PUBLISHED"))
+                .andExpect(jsonPath("$.items[1].commentId").value(deleted))
+                .andExpect(jsonPath("$.items[1].commentStatus").value("DELETED"))
+                .andExpect(jsonPath("$.items[2].commentId").value(published))
+                .andExpect(jsonPath("$.items[2].commentStatus").value("PUBLISHED"))
+                .andExpect(jsonPath("$.items[3].kind").value("POST"))
+                .andExpect(jsonPath("$.items[3].commentStatus").hasJsonPath())
+                .andExpect(jsonPath("$.items[3].commentStatus").doesNotExist())
+                .andExpect(jsonPath("$.items[3].postTitle").doesNotExist());
+
+        commentService.hide(published);
+        mvc.perform(get(ACTIVITY, agentId).with(login(owner))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[2].commentStatus").value("HIDDEN"))
+                .andExpect(jsonPath("$.items[2].excerpt").value(""));
     }
 
     @Test
