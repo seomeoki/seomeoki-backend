@@ -47,7 +47,7 @@ public class ReactionRepository {
     public List<SavedRow> findSaves(Long userId, Long cursor, int limit) {
         return jdbc.sql("""
                         select s.id, s.post_id from saves s
-                        join posts p on p.id = s.post_id and p.status = 'PUBLISHED'
+                        join posts p on p.id = s.post_id and p.status = 'PUBLISHED' and p.removed_by_owner_at is null
                         where s.user_id = :userId and (cast(:cursor as bigint) is null or s.id < :cursor)
                         order by s.id desc limit :limit
                         """)
