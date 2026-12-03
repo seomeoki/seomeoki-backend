@@ -42,6 +42,7 @@ import java.util.Optional;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Limit;
 import org.springframework.http.HttpStatus;
@@ -82,7 +83,10 @@ public class PostService {
         checkResultExample(req.type(), body, req.imageUrls());
         checkQuestionTopic(req.type(), req.topicId());
         checkSecrets(title, body, req.recipe(), Boolean.TRUE.equals(req.confirm()));
-        newMemberLimitService.checkPostAllowed(userId, body);
+        RecipeRequest form = req.recipe();
+        String linkText = form == null ? body
+                : linkText(body, form.prompt(), form.steps(), form.resultLink(), form.troubleshooting());
+        newMemberLimitService.checkPostAllowed(userId, linkText);
         Post post = new Post(userRepository.getReferenceById(userId), req.type(), title, body,
                 req.topicId(), usedRecipe(req.type(), req.usedRecipeId()));
         post.replaceTags(tags(req.tags()));
@@ -225,6 +229,9 @@ public class PostService {
         checkTopic(req.getTopicId());
         checkImages(userId, req.getImageUrls());
         checkSecrets(req.getTitle(), req.getBody(), req.getRecipe(), Boolean.TRUE.equals(req.getConfirm()));
+        RecipeDetail detail = recipeOf(post);
+        boolean checkLinks = req.getBody() != null || req.getRecipe() != null;
+        String previousLinkText = checkLinks ? linkText(post.getBody(), detail) : null;
         if (req.isTitleProvided()) {
             String title = blankToNull(req.getTitle());
             checkTitle(post.getType(), title);
@@ -251,11 +258,16 @@ public class PostService {
         if (req.getImageUrls() != null) {
             post.replaceImages(req.getImageUrls());
         }
-        RecipeDetail detail = req.getRecipe() != null ? recipeService.save(post, req.getRecipe()) : recipeOf(post);
+        if (req.getRecipe() != null) {
+            detail = recipeService.save(post, req.getRecipe());
+        }
         checkResultExample(post.getType(), post.getBody(), post.getImageUrls());
         checkQuestionTopic(post.getType(), post.getTopicId());
-        if (req.getBody() != null) {
-            newMemberLimitService.checkLinksAllowed(userId, req.getBody());
+        if (checkLinks) {
+            String nextLinkText = linkText(post.getBody(), detail);
+            if (!nextLinkText.equals(previousLinkText)) {
+                newMemberLimitService.checkLinksAllowed(userId, nextLinkText);
+            }
         }
         postRepository.flush();
         if (req.getBody() != null) {
@@ -459,6 +471,17 @@ public class PostService {
         if (urls != null && !urls.stream().distinct().allMatch(url -> fileService.ownsUploadedImage(userId, url))) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_IMAGE_URL", "업로드한 이미지만 넣을 수 있습니다");
         }
+    }
+
+    private static String linkText(String body, RecipeDetail recipe) {
+        return recipe == null ? body
+                : linkText(body, recipe.getPrompt(), recipe.getSteps(), recipe.getResultLink(), recipe.getTroubleshooting());
+    }
+
+    private static String linkText(String body, String prompt, List<String> steps, String resultLink, String troubleshooting) {
+        Stream<String> fields = Stream.of(body, prompt, resultLink, troubleshooting);
+        return Stream.concat(fields, steps == null ? Stream.empty() : steps.stream())
+                .filter(Objects::nonNull).collect(Collectors.joining("\n"));
     }
 
     private static void checkSecrets(String title, String body, RecipeRequest recipe, boolean confirm) {
