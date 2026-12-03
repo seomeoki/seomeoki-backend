@@ -216,13 +216,16 @@ class RecipeIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    @org.springframework.transaction.annotation.Transactional
     void copyIsRecordedWithoutLogin() throws Exception {
         Long id = create(author, RECIPE);
-        mvc.perform(post("/api/v1/posts/" + id + "/copy").with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"visitorKey\":\"visitor-12345678\"}"))
-                .andExpect(status().isNoContent());
-        mvc.perform(post("/api/v1/posts/" + id + "/copy").with(login(other)).with(csrf()))
-                .andExpect(status().isNoContent());
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(post("/api/v1/posts/" + id + "/copy").with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"visitorKey\":\"visitor-12345678\"}"))
+                    .andExpect(status().isNoContent());
+            mvc.perform(post("/api/v1/posts/" + id + "/copy").with(login(other)).with(csrf()))
+                    .andExpect(status().isNoContent());
+        }
         assertThat(copyEventRepository.countByRecipePostId(id)).isEqualTo(2);
 
         mvc.perform(post("/api/v1/posts/" + id + "/copy").with(csrf())

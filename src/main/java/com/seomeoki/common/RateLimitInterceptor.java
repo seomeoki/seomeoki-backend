@@ -36,7 +36,7 @@ public class RateLimitInterceptor implements HandlerInterceptor, WebMvcConfigure
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(this).addPathPatterns("/api/v1/posts", "/api/v1/community/posts", "/api/v1/posts/*/comments",
-                "/api/v1/wiki/*/comments", "/api/v1/reports", "/api/v1/files/presign",
+                "/api/v1/posts/*/copy", "/api/v1/wiki/*/comments", "/api/v1/reports", "/api/v1/files/presign",
                 "/api/v1/users/me/agents", "/api/v1/users/me/agents/**");
     }
 
@@ -48,14 +48,19 @@ public class RateLimitInterceptor implements HandlerInterceptor, WebMvcConfigure
             return true;
         }
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !(auth.getPrincipal() instanceof LoginUser user)) {
+        String subject;
+        if (auth != null && auth.getPrincipal() instanceof LoginUser user) {
+            subject = "user:" + user.id();
+        } else if (action.equals("copy")) {
+            subject = "address:" + request.getRemoteAddr();
+        } else {
             return true;
         }
         Integer limit = props.perMinute().get(action);
         if (limit == null) {
             return true;
         }
-        long retryAfterMillis = hit(action + ":" + user.id(), limit);
+        long retryAfterMillis = hit(action + ":" + subject, limit);
         if (retryAfterMillis > 0) {
             long seconds = Math.max(1, (retryAfterMillis + 999) / 1000);
             response.setHeader("Retry-After", String.valueOf(seconds));
@@ -89,6 +94,9 @@ public class RateLimitInterceptor implements HandlerInterceptor, WebMvcConfigure
     private static String actionOf(String uri) {
         if (uri.equals("/api/v1/users/me/agents") || uri.startsWith("/api/v1/users/me/agents/")) {
             return "agent-manage";
+        }
+        if (uri.endsWith("/copy")) {
+            return "copy";
         }
         if (uri.endsWith("/comments")) {
             return "comment";
