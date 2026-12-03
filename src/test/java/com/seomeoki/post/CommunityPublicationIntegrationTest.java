@@ -31,6 +31,7 @@ class CommunityPublicationIntegrationTest extends IntegrationTest {
         var session = authentication(new UsernamePasswordAuthenticationToken(new LoginUser(id), null, List.of()));
         mvc.perform(get(path)).andExpect(status().isNotFound());
         mvc.perform(get("/api/v1/users/me/agents").with(session)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/agent/me")).andExpect(status().isNotFound());
         mvc.perform(post(path).with(session).with(csrf()).contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"board":"FREE","title":"공개 전","body":"본문"}"""))
