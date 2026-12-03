@@ -1,8 +1,11 @@
 package com.seomeoki.file;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -10,14 +13,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.seomeoki.IntegrationTest;
 import com.seomeoki.auth.LoginUser;
+import com.seomeoki.file.dto.PresignRequest;
 import com.seomeoki.file.service.FileService;
-import com.seomeoki.user.entity.User;
 import com.seomeoki.user.repository.UserRepository;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 
 class FileIntegrationTest extends IntegrationTest {
 
@@ -30,9 +39,12 @@ class FileIntegrationTest extends IntegrationTest {
     @Autowired
     FileService fileService;
 
+    @MockitoBean
+    S3Client storage;
+
     @Test
     void presignsImageUploadForMember() throws Exception {
-        Long id = userRepository.save(User.newMember()).getId();
+        Long id = userRepository.save(onboardedMember()).getId();
         String res = mvc.perform(post("/api/v1/files/presign").with(login(id)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"contentType\":\"image/png\",\"size\":1024}"))
                 .andExpect(status().isOk())
@@ -44,13 +56,68 @@ class FileIntegrationTest extends IntegrationTest {
         assertThat(uploadUrl).startsWith("http://localhost:8333/seomeoki/images/" + id + "/")
                 .contains("X-Amz-Signature=").contains("content-length");
         assertThat(fileUrl).endsWith(".png");
-        assertThat(fileService.isStoredImage(fileUrl)).isTrue();
-        assertThat(fileService.isStoredImage("https://evil.example/images/a.png")).isFalse();
+        String name = fileUrl.substring(fileUrl.lastIndexOf('/') + 1);
+        HeadObjectRequest object = HeadObjectRequest.builder().bucket("seomeoki")
+                .key("images/" + id + "/" + name).build();
+        when(storage.headObject(object)).thenThrow(S3Exception.builder().statusCode(404).build())
+                .thenReturn(HeadObjectResponse.builder().build());
+        assertThat(fileService.ownsUploadedImage(id, fileUrl)).isFalse();
+        assertThat(fileService.ownsUploadedImage(id, fileUrl)).isTrue();
+        assertThat(fileService.ownsUploadedImage(id, "https://example.com/images/a.png")).isFalse();
+    }
+
+    @Test
+    void postAndTriedOnlyAttachTheWritersUploadedImage() throws Exception {
+        Long author = userRepository.save(onboardedMember()).getId();
+        Long member = userRepository.save(onboardedMember()).getId();
+        String ownImage = fileService.presignImage(author, new PresignRequest("image/png", 1024L)).fileUrl();
+        String memberImage = fileService.presignImage(member, new PresignRequest("image/png", 1024L)).fileUrl();
+        when(storage.headObject(any(HeadObjectRequest.class))).thenReturn(HeadObjectResponse.builder().build());
+        String recipe = """
+                {"type":"RECIPE","title":"사진","topicId":1,"tools":[{"toolId":1,"modelName":"검증"}],"imageUrls":["%s"],
+                 "recipe":{"summary":"요약","difficulty":"BEGINNER","prompt":"입력","resultText":"출력"}}
+                """;
+        mvc.perform(json(post("/api/v1/posts"), author, recipe.formatted(memberImage)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_IMAGE_URL"));
+        String created = mvc.perform(json(post("/api/v1/posts"), author, recipe.formatted(ownImage)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        Number postId = JsonPath.read(created, "$.id");
+        mvc.perform(json(patch("/api/v1/posts/{id}", postId), author,
+                        "{\"imageUrls\":[\"" + memberImage + "\"]}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_IMAGE_URL"));
+
+        String tried = "{\"success\":true,\"imageUrl\":\"%s\"}";
+        mvc.perform(json(post("/api/v1/posts/{id}/tried", postId), member, tried.formatted(ownImage)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_IMAGE_URL"));
+        String saved = mvc.perform(json(post("/api/v1/posts/{id}/tried", postId), member, tried.formatted(memberImage)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        Number triedId = JsonPath.read(saved, "$.id");
+        mvc.perform(json(patch("/api/v1/tried/{id}", triedId), member, tried.formatted(ownImage)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_IMAGE_URL"));
+        mvc.perform(json(patch("/api/v1/tried/{id}", triedId), member, tried.formatted(memberImage)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.imageUrl").value(memberImage));
+    }
+
+    @Test
+    void storageFailureReturnsUnavailableAndCanBeRetried() throws Exception {
+        Long author = userRepository.save(onboardedMember()).getId();
+        String image = fileService.presignImage(author, new PresignRequest("image/png", 1024L)).fileUrl();
+        String story = "{\"type\":\"STORY\",\"body\":\"사진\",\"imageUrls\":[\"" + image + "\"]}";
+        when(storage.headObject(any(HeadObjectRequest.class))).thenThrow(S3Exception.builder().statusCode(503).build())
+                .thenReturn(HeadObjectResponse.builder().build());
+        mvc.perform(json(post("/api/v1/posts"), author, story))
+                .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("STORAGE_UNAVAILABLE"));
+        mvc.perform(json(post("/api/v1/posts"), author, story))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.imageUrls[0]").value(image));
+    }
+
+    private MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder request, Long user, String body) {
+        return request.with(login(user)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body);
     }
 
     @Test
     void rejectsWrongTypeSizeAndVisitor() throws Exception {
-        Long id = userRepository.save(User.newMember()).getId();
+        Long id = userRepository.save(onboardedMember()).getId();
         mvc.perform(post("/api/v1/files/presign").with(login(id)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"contentType\":\"image/svg+xml\",\"size\":10}"))
                 .andExpect(status().isBadRequest())

@@ -59,7 +59,7 @@ public class TriedService {
         if (recipeAuthorId.equals(userId)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "CANNOT_TRY_OWN", "자기 레시피에는 써봤어요를 남길 수 없습니다");
         }
-        validate(req);
+        validate(userId, req);
         Tried tried = triedRepository.save(new Tried(postId, userRepository.getReferenceById(userId), req.success(),
                 req.toolId(), req.note(), req.imageUrl()));
         refreshSummary(postId, req.success());
@@ -71,7 +71,7 @@ public class TriedService {
     @Transactional
     public TriedResponse update(Long userId, Long id, TriedRequest req) {
         Tried tried = own(userId, id);
-        validate(req);
+        validate(userId, req);
         boolean newSuccess = req.success() && !tried.isSuccess();
         tried.update(req.success(), req.toolId(), req.note(), req.imageUrl());
         triedRepository.flush();
@@ -105,8 +105,8 @@ public class TriedService {
         return new ApiException(HttpStatus.NOT_FOUND, "TRIED_NOT_FOUND", "써봤어요를 찾을 수 없습니다");
     }
 
-    private void validate(TriedRequest req) {
-        if (req.imageUrl() != null && !fileService.isStoredImage(req.imageUrl())) {
+    private void validate(Long userId, TriedRequest req) {
+        if (req.imageUrl() != null && !fileService.ownsUploadedImage(userId, req.imageUrl())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_IMAGE_URL", "업로드한 이미지만 넣을 수 있습니다");
         }
         Map<String, String> fields = new HashMap<>();

@@ -47,3 +47,13 @@ Testcontainers를 쓰므로 Docker가 필요하다. Colima를 쓰면 아래처�
 ```bash
 DOCKER_HOST=unix://$HOME/.colima/default/docker.sock TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock TESTCONTAINERS_RYUK_DISABLED=true ./gradlew build
 ```
+
+## 운영 배포
+
+main의 CI가 통과하면 `.github/workflows/deploy.yml`이 jar와 `deploy` 폴더를 묶어 홈 서버로 보낸다. 서버는 배포 전용 SSH 키의 강제 명령으로 `deploy/receive.sh`만 실행하고, `deploy/update.sh`가 이미지를 만들어 교체한다. 새 API가 응답하지 않으면 이전 이미지로 되돌린다.
+
+- 서버 폴더는 `~/apps/seomeoki`이고 비밀 값은 그 안의 `.env`에 둔다. 저장소에는 올리지 않는다
+- 운영 묶음은 PostgreSQL, SeaweedFS, API, nginx 게이트웨이다. 게이트웨이가 `127.0.0.1:18110`에서 프론트 정적 파일, `/api`, `/seomeoki` 이미지 경로를 한 주소로 묶는다
+- 프론트엔드 저장소도 같은 방식으로 빌드 결과를 보내고, 서버는 `web/current`를 새 빌드로 바꾼다
+- 저장소의 Actions 비밀 값 `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`와 변수 `DEPLOY_HOST`, `DEPLOY_PORT`를 쓴다
+- 다시 배포하려면 Actions의 Deploy 워크플로를 수동 실행한다

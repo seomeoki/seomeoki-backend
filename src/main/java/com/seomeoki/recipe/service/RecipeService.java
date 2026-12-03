@@ -41,6 +41,17 @@ public class RecipeService {
                     "결과 예시로 이미지, 글, 링크 중 하나를 넣어 주세요");
         }
         RecipeDetail recipe = recipeRepository.findById(post.getId()).orElseGet(() -> new RecipeDetail(post));
+        Long sourceId = req.sourceRecipeId();
+        if (sourceId == null) {
+            recipe.changeSourceRecipe(null);
+        } else if (sourceId.equals(post.getId())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_SOURCE_RECIPE", "자기 자신을 원본으로 연결할 수 없습니다");
+        } else if (recipe.getSourceRecipe() == null || !sourceId.equals(recipe.getSourceRecipe().getId())) {
+            Post source = recipeRepository.findById(sourceId).map(RecipeDetail::getPost).filter(Post::isPublished)
+                    .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "INVALID_SOURCE_RECIPE",
+                            "공개된 레시피만 원본으로 연결할 수 있습니다"));
+            recipe.changeSourceRecipe(source);
+        }
         recipe.fill(req.summary(), req.difficulty(), req.devStage(), req.prerequisites(), req.prompt(),
                 req.steps() == null ? List.of() : req.steps(), req.resultText(), req.resultLink(),
                 req.troubleshooting());

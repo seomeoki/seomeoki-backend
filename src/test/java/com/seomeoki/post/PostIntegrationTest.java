@@ -1,5 +1,9 @@
 package com.seomeoki.post;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -12,15 +16,25 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.seomeoki.IntegrationTest;
 import com.seomeoki.auth.LoginUser;
+import com.seomeoki.common.ApiException;
+import com.seomeoki.file.dto.PresignRequest;
+import com.seomeoki.file.service.FileService;
 import com.seomeoki.post.service.PostService;
 import com.seomeoki.user.entity.User;
 import com.seomeoki.user.entity.UserStatus;
 import com.seomeoki.user.repository.UserRepository;
 import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -37,21 +51,30 @@ class PostIntegrationTest extends IntegrationTest {
     @Autowired
     PostService postService;
 
+    @Autowired
+    FileService fileService;
+
+    @MockitoBean
+    S3Client storage;
+
     Long author;
     Long other;
 
     @BeforeEach
     void setUp() {
-        author = userRepository.save(User.newMember()).getId();
-        other = userRepository.save(User.newMember()).getId();
+        author = userRepository.save(onboardedMember()).getId();
+        other = userRepository.save(onboardedMember()).getId();
     }
 
     @Test
     void createAndReadPost() throws Exception {
+        String image = fileService.presignImage(author, new PresignRequest("image/png", 1024L)).fileUrl();
+        when(storage.headObject(any(HeadObjectRequest.class)))
+                .thenReturn(HeadObjectResponse.builder().build());
         Long id = create(author, """
                 {"type":"TIP","title":"팁 제목","body":"본문","topicId":7,
-                 "tags":["#claude"," 프롬프트 ","claude"],"imageUrls":["http://localhost:8333/seomeoki/images/1/a.png"]}
-                """);
+                 "tags":["#claude"," 프롬프트 ","claude"],"imageUrls":["%s"]}
+                """.formatted(image));
         mvc.perform(get("/api/v1/posts/" + id))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.type").value("TIP"))
@@ -59,7 +82,7 @@ class PostIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.topicId").value(7))
                 .andExpect(jsonPath("$.tags.length()").value(2))
                 .andExpect(jsonPath("$.tags[0]").value("claude"))
-                .andExpect(jsonPath("$.imageUrls[0]").value("http://localhost:8333/seomeoki/images/1/a.png"))
+                .andExpect(jsonPath("$.imageUrls[0]").value(image))
                 .andExpect(jsonPath("$.likeCount").value(0));
     }
 
@@ -162,6 +185,46 @@ class PostIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void moderationOnlyRestoresHiddenPosts() throws Exception {
+        Long postId = create(author, """
+                {"type":"STORY","body":"게시 상태 확인"}
+                """);
+        assertThatExceptionOfType(ApiException.class).isThrownBy(() -> postService.republish(postId))
+                .extracting(ApiException::getCode).isEqualTo("POST_NOT_HIDDEN");
+        postService.hide(postId, "확인 중");
+        postService.republish(postId);
+        mvc.perform(get("/api/v1/posts/" + postId)).andExpect(status().isOk());
+
+        postService.delete(author, postId);
+        assertStaysDeleted(postId);
+    }
+
+    @Test
+    void withdrawalAndPendingModerationLeaveThePostDeleted() throws Exception {
+        Long postId = create(author, "{\"type\":\"STORY\",\"body\":\"처리 중인 글\"}");
+        postService.hide(postId);
+        CyclicBarrier start = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var withdrawal = pool.submit(() -> {
+                start.await(10, TimeUnit.SECONDS);
+                return postService.deleteAllByAuthor(author);
+            });
+            var moderation = pool.submit(() -> {
+                start.await(10, TimeUnit.SECONDS);
+                try {
+                    postService.republish(postId);
+                } catch (ApiException e) {
+                    assertThat(e.getCode()).isEqualTo("POST_DELETED");
+                }
+                return null;
+            });
+            assertThat(withdrawal.get(30, TimeUnit.SECONDS)).isEqualTo(1);
+            moderation.get(30, TimeUnit.SECONDS);
+        }
+        mvc.perform(get("/api/v1/posts/" + postId)).andExpect(status().isGone());
+    }
+
+    @Test
     void withdrawnAuthorIsAnonymousAndPostsCanBeDeletedAll() throws Exception {
         Long kept = create(author, "{\"type\":\"STORY\",\"title\":\"남김\",\"body\":\"b\"}");
         Long hidden = create(other, "{\"type\":\"STORY\",\"title\":\"숨김\",\"body\":\"b\"}");
@@ -178,8 +241,17 @@ class PostIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.author.withdrawn").value(true));
 
         org.assertj.core.api.Assertions.assertThat(postService.deleteAllByAuthor(other)).isEqualTo(2);
-        mvc.perform(get("/api/v1/posts/" + shown)).andExpect(status().isGone());
+        assertStaysDeleted(shown);
+        assertStaysDeleted(hidden);
         mvc.perform(get("/api/v1/posts/" + kept)).andExpect(status().isOk());
+    }
+
+    private void assertStaysDeleted(Long id) throws Exception {
+        assertThatExceptionOfType(ApiException.class).isThrownBy(() -> postService.hide(id))
+                .extracting(ApiException::getCode).isEqualTo("POST_DELETED");
+        assertThatExceptionOfType(ApiException.class).isThrownBy(() -> postService.republish(id))
+                .extracting(ApiException::getCode).isEqualTo("POST_DELETED");
+        mvc.perform(get("/api/v1/posts/" + id)).andExpect(status().isGone());
     }
 
     @Test
