@@ -22,7 +22,8 @@ import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.web.util.UriUtils;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "server.address=127.0.0.1", "app.login-success-url=/swagger-ui/index.html", "app.rate-limit.per-minute.post=100"})
+        "server.address=127.0.0.1", "app.login-success-url=/swagger-ui/index.html",
+        "app.rate-limit.per-minute.post=100", "app.community.enabled=true"})
 @Import(TestcontainersConfiguration.class)
 @EnabledIfEnvironmentVariable(named = "SEOMEOKI_SWAGGER_PYTHON", matches = ".+")
 class SwaggerBrowserIntegrationTest {
@@ -81,6 +82,11 @@ class SwaggerBrowserIntegrationTest {
     @Test
     void newMemberPostRetryTimeThroughSwagger() throws Exception {
         runBrowser("post_retry_time");
+    }
+
+    @Test
+    void communityBoardsThroughSwagger() throws Exception {
+        runBrowser("community_boards");
     }
 
     private void runBrowser(String scenario) throws Exception {

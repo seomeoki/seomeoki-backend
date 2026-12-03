@@ -47,6 +47,26 @@ class SeoIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void communityPostKeepsDefaultPreviewAndStaysOutOfSitemap() throws Exception {
+        Long author = userRepository.save(User.newMember()).getId();
+        Long id = jdbc.queryForObject("""
+                insert into posts (author_id, type, title, body, status, space, board)
+                values (?, 'STORY', '게시판 전용 제목', '게시판 전용 본문', 'PUBLISHED', 'COMMUNITY', 'FREE')
+                returning id
+                """, Long.class, author);
+        jdbc.update("insert into post_images (post_id, url, sort_order) values (?, 'https://img.test/private.png', 0)", id);
+
+        mvc.perform(get("/posts/" + id))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("<meta name=\"robots\" content=\"noindex\"")))
+                .andExpect(content().string(not(containsString("게시판 전용"))))
+                .andExpect(content().string(not(containsString("https://img.test/private.png"))));
+        mvc.perform(get("/sitemap.xml"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("/posts/" + id + "</loc>"))));
+    }
+
+    @Test
     void recipeUsesSummary() throws Exception {
         Long author = userRepository.save(User.newMember()).getId();
         Long id = jdbc.queryForObject("insert into posts (author_id, type, title, body, status) values"
@@ -123,6 +143,8 @@ class SeoIntegrationTest extends IntegrationTest {
         mvc.perform(get("/robots.txt"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Disallow: /api/")))
+                .andExpect(content().string(containsString("Disallow: /community")))
+                .andExpect(content().string(containsString("Disallow: /agents")))
                 .andExpect(content().string(containsString("Sitemap: http://localhost:8080/sitemap.xml")));
     }
 }

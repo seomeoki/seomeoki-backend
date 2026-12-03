@@ -5,7 +5,10 @@ import com.seomeoki.common.CursorPage;
 import com.seomeoki.common.ErrorResponse;
 import com.seomeoki.common.SecretScanner;
 import com.seomeoki.file.service.FileService;
+import com.seomeoki.post.dto.CommunityPostRequest;
 import com.seomeoki.post.dto.PostCreateRequest;
+import com.seomeoki.post.entity.CommunityBoard;
+import com.seomeoki.post.entity.PostSpace;
 import com.seomeoki.follow.service.FollowService;
 import com.seomeoki.notification.NotificationTargetType;
 import com.seomeoki.notification.NotificationType;
@@ -97,6 +100,26 @@ public class PostService {
         notificationService.notifyMentions(body, userId, NotificationTargetType.POST, post.getId());
         RecipeDetail detail = recipe ? recipeService.save(post, req.recipe()) : null;
         return PostDetailResponse.from(post, detail, toolNames());
+    }
+
+    @Transactional
+    public PostDetailResponse createCommunity(Long userId, CommunityPostRequest request) {
+        String title = request.title().strip();
+        checkImages(userId, request.imageUrls());
+        checkSecrets(title, request.body(), null, Boolean.TRUE.equals(request.confirm()));
+        newMemberLimitService.checkPostAllowed(userId, request.body());
+        Post post = Post.community(userRepository.getReferenceById(userId), request.board(), title, request.body());
+        post.replaceImages(request.imageUrls() == null ? List.of() : request.imageUrls());
+        postRepository.save(post);
+        notificationService.notifyMentions(request.body(), userId, NotificationTargetType.POST, post.getId());
+        return PostDetailResponse.from(post, null, Map.of());
+    }
+
+    @Transactional(readOnly = true)
+    public CursorPage<PostSummaryResponse> listCommunity(CommunityBoard board, Long cursor, int size) {
+        List<Post> posts = postRepository.findCommunityPosts(PostStatus.PUBLISHED, board, cursor, Limit.of(size + 1));
+        return CursorPage.of(posts.stream().map(p -> PostSummaryResponse.from(p, null, Map.of())).toList(),
+                size, p -> p.id().toString());
     }
 
     // 로그인한 회원이면 좋아요와 저장 여부를 함께 담는다
@@ -226,6 +249,9 @@ public class PostService {
     @Transactional
     public PostDetailResponse update(Long userId, Long id, PostUpdateRequest req) {
         Post post = ownPost(userId, findForUpdate(id));
+        if (post.getSpace() == PostSpace.COMMUNITY) {
+            req.validateCommunityFields();
+        }
         checkRecipeAllowed(post.getType(), req.getRecipe());
         checkTopic(req.getTopicId());
         checkImages(userId, req.getImageUrls());
@@ -310,6 +336,9 @@ public class PostService {
     // 게시 중인 고정 글은 PIN_LIMIT개까지. 이미 고정된 글을 다시 고정하는 것은 센 수에 넣지 않는다
     public void pin(Long id, boolean pinned) {
         Post post = find(id);
+        if (post.getSpace() == PostSpace.COMMUNITY) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "커뮤니티 글은 고정할 수 없습니다");
+        }
         if (pinned && post.getPinnedAt() == null
                 && postRepository.countByStatusAndPinnedAtIsNotNull(PostStatus.PUBLISHED) >= PIN_LIMIT) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "PIN_LIMIT_EXCEEDED",

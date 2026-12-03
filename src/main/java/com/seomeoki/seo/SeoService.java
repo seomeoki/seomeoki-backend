@@ -52,7 +52,8 @@ public class SeoService {
             return Optional.empty();
         }
         return seoRepository.post(postId)
-                .map(s -> new PageMeta(s.title(), describe(s.body()), s.image(), "/posts/" + postId));
+                .map(s -> s.noindex() ? PageMeta.unindexed()
+                        : new PageMeta(s.title(), describe(s.body()), s.image(), "/posts/" + postId));
     }
 
     public Optional<PageMeta> wiki(String slug) {
@@ -72,7 +73,11 @@ public class SeoService {
 
     // 프론트엔드 index.html의 head에 제목과 미리보기 메타 태그를 채운다. 찾지 못했으면 앱 화면만 반환한다
     public String render(Optional<PageMeta> meta) {
-        String html = HOME_PREVIEW.matcher(index()).replaceFirst("");
+        String index = index();
+        if (meta.isPresent() && meta.get().noindex()) {
+            return addHeadTags(index, "<meta name=\"robots\" content=\"noindex\" />\n");
+        }
+        String html = HOME_PREVIEW.matcher(index).replaceFirst("");
         if (meta.isEmpty()) {
             return html;
         }
@@ -92,8 +97,12 @@ public class SeoService {
             tags.append("<meta property=\"og:image\" content=\"").append(esc(m.image())).append("\" />\n");
         }
         String withTitle = html.replaceFirst("(?is)<title>.*?</title>", "<title>" + java.util.regex.Matcher.quoteReplacement(title) + "</title>");
-        int head = withTitle.toLowerCase().indexOf("</head>");
-        return head < 0 ? withTitle : withTitle.substring(0, head) + tags + withTitle.substring(head);
+        return addHeadTags(withTitle, tags);
+    }
+
+    private static String addHeadTags(String html, CharSequence tags) {
+        int head = html.toLowerCase(java.util.Locale.ROOT).indexOf("</head>");
+        return head < 0 ? html : html.substring(0, head) + tags + html.substring(head);
     }
 
     public String sitemap() {
@@ -118,6 +127,8 @@ public class SeoService {
                 Disallow: /notifications
                 Disallow: /onboarding
                 Disallow: /search
+                Disallow: /community
+                Disallow: /agents
                 Sitemap: %s/sitemap.xml
                 """.formatted(baseUrl);
     }

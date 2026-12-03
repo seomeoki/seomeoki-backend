@@ -1,5 +1,6 @@
 package com.seomeoki.post;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -12,6 +13,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.seomeoki.IntegrationTest;
 import com.seomeoki.auth.LoginUser;
 import com.seomeoki.post.service.PopularityJob;
+import com.seomeoki.user.repository.RecommendationRepository;
 import com.seomeoki.user.repository.UserRepository;
 import java.util.List;
 import java.util.UUID;
@@ -38,6 +40,9 @@ class PopularFeedTopicIntegrationTest extends IntegrationTest {
 
     @Autowired
     JdbcClient jdbc;
+
+    @Autowired
+    RecommendationRepository recommendations;
 
     @Test
     void popularSortFollowsWeightedRecentReactions() throws Exception {
@@ -83,6 +88,34 @@ class PopularFeedTopicIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.activePeople[0].user.id").value(author))
                 .andExpect(jsonPath("$.activePeople[0].postCount").value(3))
                 .andExpect(jsonPath("$.wikiDocuments.length()").value(0));
+    }
+
+    @Test
+    void communityReactionsDoNotAffectPopularityOrPeopleRecommendations() {
+        Long serviceAuthor = user();
+        Long communityAuthor = user();
+        Long reader = user();
+        Long service = jdbc.sql("""
+                insert into posts (author_id, type, title, body, status)
+                values (?, 'STORY', '일반 글', '본문', 'PUBLISHED') returning id
+                """).param(serviceAuthor).query(Long.class).single();
+        Long community = jdbc.sql("""
+                insert into posts (author_id, type, title, body, status, space, board)
+                values (?, 'STORY', '게시판 글', '본문', 'PUBLISHED', 'COMMUNITY', 'FREE') returning id
+                """).param(communityAuthor).query(Long.class).single();
+        jdbc.sql("insert into likes (user_id, post_id) values (?, ?), (?, ?)")
+                .params(reader, service, reader, community).update();
+        jdbc.sql("insert into saves (user_id, post_id) values (?, ?)").params(reader, community).update();
+        jdbc.sql("""
+                insert into comments (target_type, target_id, author_id, body, status)
+                values ('POST', ?, ?, '댓글', 'PUBLISHED')
+                """).params(community, reader).update();
+
+        popularityJob.refresh();
+        assertThat(jdbc.sql("select popularity_score from posts where id = ?")
+                .param(community).query(Integer.class).single()).isZero();
+        assertThat(recommendations.recommend(reader, Integer.MAX_VALUE))
+                .containsSubsequence(serviceAuthor, communityAuthor);
     }
 
     @Test
