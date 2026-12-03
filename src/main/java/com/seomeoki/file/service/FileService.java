@@ -94,7 +94,7 @@ public class FileService {
         } catch (IOException e) {
             throw ImageContent.invalid();
         } catch (SdkException e) {
-            throw storageUnavailable();
+            throw storageUnavailable(e);
         } finally {
             uploads.release();
         }
@@ -122,14 +122,16 @@ public class FileService {
             if (e.statusCode() == 404) {
                 return false;
             }
-            throw storageUnavailable();
+            throw storageUnavailable(e);
         } catch (SdkException e) {
-            throw storageUnavailable();
+            throw storageUnavailable(e);
         }
     }
 
-    private static ApiException storageUnavailable() {
-        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "STORAGE_UNAVAILABLE",
+    private static ApiException storageUnavailable(SdkException cause) {
+        ApiException error = new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "STORAGE_UNAVAILABLE",
                 "이미지 저장소에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요");
+        error.initCause(cause);
+        return error;
     }
 }

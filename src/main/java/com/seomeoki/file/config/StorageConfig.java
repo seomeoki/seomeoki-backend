@@ -15,7 +15,7 @@ import software.amazon.awssdk.services.s3.S3Configuration;
 @EnableConfigurationProperties(StorageProperties.class)
 public class StorageConfig {
 
-    private static final S3Configuration PATH_STYLE = S3Configuration.builder().pathStyleAccessEnabled(true).build();
+    private static final S3Configuration PATH_STYLE = S3Configuration.builder().pathStyleAccessEnabled(true).chunkedEncodingEnabled(false).build();
 
     @Bean
     StaticCredentialsProvider storageCredentials(StorageProperties props) {

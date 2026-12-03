@@ -41,7 +41,8 @@ if [[ $sha != "$previous" ]] || ! docker image inspect "seomeoki-api:$sha" >/dev
   docker build -q -t "seomeoki-api:$sha" . >/dev/null
 fi
 
-chmod 600 "$root/s3.json" 2>/dev/null || (umask 077 && touch "$root/s3.json")
+(umask 077 && touch "$root/s3.json")
+chmod 600 "$root/s3.json"
 cat > "$root/s3.json" <<JSON
 {"identities": [
   {"name": "app", "credentials": [{"accessKey": "$STORAGE_ACCESS_KEY", "secretKey": "$STORAGE_SECRET_KEY"}],

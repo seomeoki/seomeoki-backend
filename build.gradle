@@ -45,6 +45,7 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	testLogging.exceptionFormat = 'full'
 	inputs.files(fileTree('src/test/browser'))
 	inputs.property('swaggerBrowserEnabled', providers.environmentVariable('SEOMEOKI_SWAGGER_PYTHON').isPresent())
 }
