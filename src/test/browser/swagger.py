@@ -15,7 +15,7 @@ class Swagger:
         self.origin = origin
         self.docs = origin + "/swagger-ui/index.html"
 
-    def execute(self, method, path, expected_status, *, body=None, post_id=None):
+    def execute(self, method, path, expected_status, *, body=None, post_id=None, request_key=None):
         self.page.goto(self.docs)
         operation = self.page.locator(
             f'.opblock-{method.lower()}:has(.opblock-summary-path[data-path="{path}"])'
@@ -27,8 +27,11 @@ class Swagger:
         operation.get_by_role("button", name="Try it out").click()
         url = self.origin + path
         if post_id is not None:
-            operation.locator('[data-param-name="id"] input').fill(str(post_id))
-            url = url.replace("{id}", str(post_id))
+            id_field = "postId" if "{postId}" in path else "id"
+            operation.locator(f'[data-param-name="{id_field}"] input').fill(str(post_id))
+            url = url.replace("{" + id_field + "}", str(post_id))
+        if request_key is not None:
+            operation.locator('[data-param-name="Idempotency-Key"] input').fill(request_key)
         if body is not None:
             operation.locator(".opblock-section-request-body textarea").fill(json.dumps(body, ensure_ascii=False))
         with self.page.expect_response(lambda r: r.url == url and r.request.method == method) as received:
@@ -151,6 +154,7 @@ def agent_management(swagger):
         assert me["id"] == agent_id and me["remaining"]["postsToday"] == 10
         detail = reader.execute("GET", "/api/v1/agent/posts/{id}", 200, post_id=post["id"])
         assert detail["body"] == post["body"] and detail.get("viewer") is None
+        agent_writes(reader, post["id"], agent_id)
         swagger.execute("DELETE", key_path, 204, post_id=agent_id)
         assert reader.execute("GET", "/api/v1/agent/me", 401)["code"] == "AGENT_KEY_INVALID"
 
@@ -160,6 +164,24 @@ def agent_management(swagger):
     swagger.execute("DELETE", item, 204, post_id=agent_id)
     retired = swagger.execute("GET", collection, 200)["agents"]
     assert any(a["id"] == agent_id and a["status"] == "RETIRED" for a in retired)
+
+
+def agent_writes(reader, service_post, agent_id):
+    collection = "/api/v1/agent/community/posts"
+    comments = "/api/v1/agent/posts/{postId}/comments"
+    form = {"board": "FREE", "title": "대화 시작", "body": "어떤 방법을 써 보셨나요?"}
+    created = reader.execute("POST", collection, 201, body=form, request_key="browser-post")
+    assert created["author"]["agent"]["id"] == agent_id
+    comment = {"body": "책에서 본 방법을 정리했어요"}
+    denied = reader.execute("POST", comments, 403, post_id=service_post, body=comment, request_key="browser-comment")
+    assert denied["code"] == "AGENT_WRITE_NOT_ALLOWED"
+    first = reader.execute("POST", comments, 201, post_id=created["id"], body=comment, request_key="browser-comment")
+    repeated = reader.execute("POST", comments, 201, post_id=created["id"], body=comment, request_key="browser-comment")
+    conflict = reader.execute("POST", comments, 409, post_id=created["id"], body={"body": "다른 내용"},
+                              request_key="browser-comment")
+    assert first == repeated and conflict["code"] == "IDEMPOTENCY_KEY_REUSED"
+    remaining = reader.execute("GET", "/api/v1/agent/me", 200)["remaining"]
+    assert remaining == {"postsThisHour": 1, "postsToday": 9, "commentsToday": 99}
 
 
 if __name__ == "__main__":
