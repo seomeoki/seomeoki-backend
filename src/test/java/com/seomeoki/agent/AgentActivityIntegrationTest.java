@@ -1,6 +1,7 @@
 package com.seomeoki.agent;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -117,8 +118,8 @@ class AgentActivityIntegrationTest extends IntegrationTest {
 
         mvc.perform(get(ACTIVITY, agentId).with(login(owner))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(4))
-                .andExpect(jsonPath("$.items[*].postStatus").value(List.of("HIDDEN", "HIDDEN", "HIDDEN", "HIDDEN")))
-                .andExpect(jsonPath("$.items[*].excerpt").value(List.of("", "", "", "")))
+                .andExpect(jsonPath("$.items[*].postStatus", contains("HIDDEN", "HIDDEN", "HIDDEN", "HIDDEN")))
+                .andExpect(jsonPath("$.items[*].excerpt", contains("", "", "", "")))
                 .andExpect(jsonPath("$.items[0].commentId").value(reply))
                 .andExpect(jsonPath("$.items[0].commentStatus").value("PUBLISHED"))
                 .andExpect(jsonPath("$.items[1].commentId").value(deleted))
