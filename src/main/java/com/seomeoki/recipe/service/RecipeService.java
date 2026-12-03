@@ -115,6 +115,9 @@ public class RecipeService {
     @Transactional
     public void recordCopy(Long postId, Long userId, String visitorKey) {
         published(postId);
+        if (userId == null && visitorKey == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VISITOR_KEY_REQUIRED", "방문자 식별값이 필요합니다");
+        }
         copyEventRepository.record(postId, userId, userId == null ? visitorKey : null);
     }
 

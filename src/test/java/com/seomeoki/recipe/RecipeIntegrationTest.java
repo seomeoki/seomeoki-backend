@@ -231,6 +231,9 @@ class RecipeIntegrationTest extends IntegrationTest {
         mvc.perform(post("/api/v1/posts/" + id + "/copy").with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"visitorKey\":\"bad key\"}"))
                 .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/v1/posts/" + id + "/copy").with(csrf()))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VISITOR_KEY_REQUIRED"));
+        assertThat(copyEventRepository.countByRecipePostId(id)).isEqualTo(2);
         mvc.perform(post("/api/v1/posts/999999/copy").with(csrf())).andExpect(status().isNotFound());
     }
 
