@@ -30,8 +30,7 @@ import com.seomeoki.recipe.entity.RecipeDetail;
 import com.seomeoki.recipe.service.RecipeService;
 import com.seomeoki.taxonomy.dto.TaxonomyItem;
 import com.seomeoki.taxonomy.service.TaxonomyService;
-import com.seomeoki.user.entity.UserRole;
-import com.seomeoki.user.entity.UserStatus;
+import com.seomeoki.user.entity.User;
 import com.seomeoki.user.repository.UserRepository;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -79,7 +78,7 @@ public class PostService {
         checkTitle(req.type(), title);
         checkRecipeAllowed(req.type(), req.recipe());
         checkTopic(req.topicId());
-        checkImages(req.imageUrls());
+        checkImages(userId, req.imageUrls());
         checkResultExample(req.type(), body, req.imageUrls());
         checkQuestionTopic(req.type(), req.topicId());
         checkSecrets(title, body, req.recipe(), Boolean.TRUE.equals(req.confirm()));
@@ -118,7 +117,7 @@ public class PostService {
     // UserService가 이 서비스를 쓰므로 순환을 피하려고 회원 저장소로 직접 확인한다
     private boolean isAdmin(Long userId) {
         return userId != null && userRepository.findById(userId)
-                .map(u -> u.getRole() == UserRole.ADMIN && u.getStatus() == UserStatus.ACTIVE).orElse(false);
+                .map(User::hasAdminAccess).orElse(false);
     }
 
     @Transactional(readOnly = true)
@@ -137,7 +136,8 @@ public class PostService {
         Long toolId = q.tool() == null ? null : toolIdOf(q.tool());
         Limit limit = Limit.of(q.size() + 1);
         // 필터 없는 전체 피드에서는 고정 글을 첫 쪽 맨 위에 따로 두고 아래 목록에서 뺀다
-        boolean pinnedOnTop = !following && q.type() == null && topicId == null && toolId == null && !q.unanswered();
+        boolean pinnedOnTop = !following && q.type() == null && topicId == null && toolId == null
+                && q.devStage() == null && !q.unanswered();
         if ("popular".equals(q.sort())) {
             Integer score = null;
             Long id = null;
@@ -150,7 +150,7 @@ public class PostService {
                     throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CURSOR", "목록 위치가 올바르지 않습니다");
                 }
             }
-            List<Post> posts = postRepository.findPopular(PostStatus.PUBLISHED, q.type(), topicId, toolId, q.unanswered(),
+            List<Post> posts = postRepository.findPopular(PostStatus.PUBLISHED, q.type(), topicId, toolId, q.devStage(), q.unanswered(),
                     following, pinnedOnTop, authors, score, id, limit);
             Map<Long, Integer> scores = posts.stream()
                     .collect(Collectors.toMap(Post::getId, Post::getPopularityScore));
@@ -163,7 +163,7 @@ public class PostService {
         } catch (NumberFormatException e) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CURSOR", "목록 위치가 올바르지 않습니다");
         }
-        List<Post> posts = postRepository.findLatest(PostStatus.PUBLISHED, q.type(), topicId, toolId, q.unanswered(),
+        List<Post> posts = postRepository.findLatest(PostStatus.PUBLISHED, q.type(), topicId, toolId, q.devStage(), q.unanswered(),
                 following, pinnedOnTop, authors, cursor, limit);
         return withPinned(CursorPage.of(summarize(posts), q.size(), p -> String.valueOf(p.id())),
                 pinnedOnTop && q.cursor() == null);
@@ -221,42 +221,45 @@ public class PostService {
     @Transactional
     public PostDetailResponse update(Long userId, Long id, PostUpdateRequest req) {
         Post post = ownPost(userId, id);
-        checkRecipeAllowed(post.getType(), req.recipe());
-        checkTopic(req.topicId());
-        checkImages(req.imageUrls());
-        checkSecrets(req.title(), req.body(), req.recipe(), Boolean.TRUE.equals(req.confirm()));
-        if (req.title() != null) {
-            String title = blankToNull(req.title());
+        checkRecipeAllowed(post.getType(), req.getRecipe());
+        checkTopic(req.getTopicId());
+        checkImages(userId, req.getImageUrls());
+        checkSecrets(req.getTitle(), req.getBody(), req.getRecipe(), Boolean.TRUE.equals(req.getConfirm()));
+        if (req.isTitleProvided()) {
+            String title = blankToNull(req.getTitle());
             checkTitle(post.getType(), title);
             post.changeTitle(title);
         }
-        if (req.body() != null) {
-            post.changeBody(req.body());
+        if (req.getBody() != null) {
+            post.changeBody(req.getBody());
         }
-        if (req.topicId() != null) {
-            post.changeTopic(req.topicId());
+        if (req.isTopicIdProvided()) {
+            if (post.getType() == PostType.RECIPE && req.getTopicId() == null) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "TOPIC_REQUIRED", "레시피는 주제를 골라야 합니다");
+            }
+            post.changeTopic(req.getTopicId());
         }
-        if (req.usedRecipeId() != null) {
-            post.changeUsedRecipe(usedRecipe(post.getType(), req.usedRecipeId()));
+        if (req.isUsedRecipeIdProvided()) {
+            post.changeUsedRecipe(usedRecipe(post.getType(), req.getUsedRecipeId()));
         }
-        if (req.tags() != null) {
-            post.replaceTags(tags(req.tags()));
+        if (req.getTags() != null) {
+            post.replaceTags(tags(req.getTags()));
         }
-        if (req.tools() != null) {
-            post.replaceTools(tools(post.getType(), req.tools()));
+        if (req.getTools() != null) {
+            post.replaceTools(tools(post.getType(), req.getTools()));
         }
-        if (req.imageUrls() != null) {
-            post.replaceImages(req.imageUrls());
+        if (req.getImageUrls() != null) {
+            post.replaceImages(req.getImageUrls());
         }
-        RecipeDetail detail = req.recipe() != null ? recipeService.save(post, req.recipe()) : recipeOf(post);
+        RecipeDetail detail = req.getRecipe() != null ? recipeService.save(post, req.getRecipe()) : recipeOf(post);
         checkResultExample(post.getType(), post.getBody(), post.getImageUrls());
         checkQuestionTopic(post.getType(), post.getTopicId());
-        if (req.body() != null) {
-            newMemberLimitService.checkLinksAllowed(userId, req.body());
+        if (req.getBody() != null) {
+            newMemberLimitService.checkLinksAllowed(userId, req.getBody());
         }
         postRepository.flush();
-        if (req.body() != null) {
-            notificationService.notifyMentions(req.body(), userId, NotificationTargetType.POST, id);
+        if (req.getBody() != null) {
+            notificationService.notifyMentions(req.getBody(), userId, NotificationTargetType.POST, id);
         }
         return PostDetailResponse.from(post, detail, toolNames());
     }
@@ -397,6 +400,9 @@ public class PostService {
         if ((type == PostType.RECIPE || type == PostType.QUESTION) && unique.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "TOOL_REQUIRED", "레시피와 질문은 사용한 도구를 골라야 합니다");
         }
+        if (type == PostType.RECIPE && unique.values().stream().anyMatch(tool -> tool.modelName() == null)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "MODEL_NAME_REQUIRED", "레시피는 사용한 모델명을 입력해야 합니다");
+        }
         if (!unique.isEmpty()) {
             taxonomyService.activeTools(unique.keySet());
         }
@@ -449,8 +455,8 @@ public class PostService {
     }
 
     // 이미지는 업로드 주소로 우리 저장소에 올린 것만 받는다
-    private void checkImages(List<String> urls) {
-        if (urls != null && !urls.stream().allMatch(fileService::isStoredImage)) {
+    private void checkImages(Long userId, List<String> urls) {
+        if (urls != null && !urls.stream().distinct().allMatch(url -> fileService.ownsUploadedImage(userId, url))) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_IMAGE_URL", "업로드한 이미지만 넣을 수 있습니다");
         }
     }

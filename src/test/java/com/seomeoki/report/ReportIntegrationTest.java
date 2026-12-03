@@ -94,6 +94,24 @@ class ReportIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void otherReportNeedsDetailBeforeItCanBeSaved() throws Exception {
+        Long author = newUser(UserRole.MEMBER);
+        Long reporter = newUser(UserRole.MEMBER);
+        Long postId = newPost(author);
+        String request = "{\"targetType\":\"POST\",\"targetId\":%d,\"reason\":\"OTHER\"%s}";
+        for (String detail : List.of("", ",\"detail\":null", ",\"detail\":\"\"", ",\"detail\":\"  \\t\"")) {
+            mvc.perform(post("/api/v1/reports").with(login(reporter)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                            .content(request.formatted(postId, detail)))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                    .andExpect(jsonPath("$.fieldErrors[0].field").value("detail"));
+        }
+        report(reporter, "POST", postId, "OTHER").andExpect(status().isCreated());
+        mvc.perform(post("/api/v1/reports").with(login(reporter)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetType\":\"USER\",\"targetId\":" + author + ",\"reason\":\"AD\"}"))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
     void hideClosesAllPendingReportsAndNotifiesAuthorWithReason() throws Exception {
         Long author = newUser(UserRole.MEMBER);
         Long admin = newUser(UserRole.ADMIN);
@@ -210,6 +228,48 @@ class ReportIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void currentModerationListsIncludeDirectActionsAndRemoveResolvedItems() throws Exception {
+        Long admin = newUser(UserRole.ADMIN);
+        Long member = newUser(UserRole.MEMBER);
+        Long older = newPost(member);
+        Long latest = newPost(member);
+        String posts = "/api/v1/admin/posts/hidden";
+        String users = "/api/v1/admin/users/restricted";
+        for (String path : List.of(posts, users)) {
+            mvc.perform(get(path)).andExpect(status().isUnauthorized());
+            mvc.perform(get(path).with(login(member))).andExpect(status().isForbidden());
+            mvc.perform(get(path).with(login(admin)).param("cursor", "1"))
+                    .andExpect(jsonPath("$.items").isEmpty());
+        }
+        jdbc.update("update posts set status = 'HIDDEN' where id = ?", older);
+        adminPatch(admin, "/posts/" + latest, "{\"status\":\"HIDDEN\",\"reason\":\"검토\"}")
+                .andExpect(status().isNoContent());
+        mvc.perform(get(posts).with(login(admin)).param("size", "1"))
+                .andExpect(jsonPath("$.items[0].id").value(latest))
+                .andExpect(jsonPath("$.items[0].hiddenReason").value("검토"))
+                .andExpect(jsonPath("$.items[0].hiddenAt").isString())
+                .andExpect(jsonPath("$.nextCursor").value(latest.toString()));
+        mvc.perform(get(posts).with(login(admin)).param("cursor", latest.toString()).param("size", "1"))
+                .andExpect(jsonPath("$.items[0].id").value(older))
+                .andExpect(jsonPath("$.items[0].hiddenAt").doesNotExist());
+        adminPatch(admin, "/posts/" + latest, "{\"status\":\"PUBLISHED\"}").andExpect(status().isNoContent());
+        adminPatch(admin, "/posts/" + older, "{\"status\":\"DELETED\"}").andExpect(status().isNoContent());
+        mvc.perform(get(posts).with(login(admin)))
+                .andExpect(jsonPath("$.items[?(@.id == " + latest + ")]").isEmpty())
+                .andExpect(jsonPath("$.items[?(@.id == " + older + ")]").isEmpty());
+
+        adminPatch(admin, "/users/" + member, "{\"restricted\":true,\"reason\":\"확인\"}")
+                .andExpect(status().isNoContent());
+        mvc.perform(get(users).with(login(admin)).param("size", "1"))
+                .andExpect(jsonPath("$.items[0].id").value(member))
+                .andExpect(jsonPath("$.items[0].restrictedReason").value("확인"))
+                .andExpect(jsonPath("$.items[0].restrictedAt").isString());
+        adminPatch(admin, "/users/" + member, "{\"restricted\":false}").andExpect(status().isNoContent());
+        mvc.perform(get(users).with(login(admin)))
+                .andExpect(jsonPath("$.items[?(@.id == " + member + ")]").isEmpty());
+    }
+
+    @Test
     void adminPostUserWikiAndSearchLogs() throws Exception {
         Long author = newUser(UserRole.MEMBER);
         Long admin = newUser(UserRole.ADMIN);
@@ -307,7 +367,7 @@ class ReportIntegrationTest extends IntegrationTest {
     }
 
     private Long newUser(UserRole role) {
-        User user = User.newMember();
+        User user = onboardedMember();
         user.changeRole(role);
         return userRepository.save(user).getId();
     }

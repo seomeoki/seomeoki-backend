@@ -65,6 +65,7 @@ app:
   # 이미지 저장소. 로컬은 docker compose의 SeaweedFS S3
   storage:
     endpoint: ${STORAGE_ENDPOINT:http://localhost:8333}
+    internal-endpoint: ${STORAGE_INTERNAL_ENDPOINT:${app.storage.endpoint}}
     region: ${STORAGE_REGION:us-east-1}
     bucket: ${STORAGE_BUCKET:seomeoki}
     access-key: ${STORAGE_ACCESS_KEY:local}

@@ -14,7 +14,6 @@ import com.jayway.jsonpath.JsonPath;
 import com.seomeoki.IntegrationTest;
 import com.seomeoki.auth.LoginUser;
 import com.seomeoki.comment.service.CommentService;
-import com.seomeoki.user.entity.User;
 import com.seomeoki.user.repository.UserRepository;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,8 +42,8 @@ class CommentIntegrationTest extends IntegrationTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        asker = userRepository.save(User.newMember()).getId();
-        answerer = userRepository.save(User.newMember()).getId();
+        asker = userRepository.save(onboardedMember()).getId();
+        answerer = userRepository.save(onboardedMember()).getId();
         question = id(mvc.perform(json(post("/api/v1/posts"), asker,
                 "{\"type\":\"QUESTION\",\"title\":\"질문\",\"body\":\"어떻게 하나요\",\"tools\":[{\"toolId\":1}],\"topicId\":1}")).andReturn()
                 .getResponse().getContentAsString());
