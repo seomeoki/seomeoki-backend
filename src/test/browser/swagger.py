@@ -1,6 +1,10 @@
 import json
+import math
+import re
 import sys
 import uuid
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -65,6 +69,37 @@ def recipe_links(swagger):
     assert saved["recipe"].get("resultLink") is None
 
 
+
+def post_retry_time(swagger):
+    posts = "/api/v1/posts"
+    ids = []
+    for number in range(1, 4):
+        form = {"type": "STORY", "body": f"한도 검증 {number}"}
+        ids.append(swagger.execute("POST", posts, 201, body=form)["id"])
+    assert len(set(ids)) == 3
+    first = swagger.execute("GET", posts + "/{id}", 200, post_id=ids[0])
+    created = datetime.fromisoformat(first["createdAt"].replace("Z", "+00:00"))
+
+    started = datetime.now(timezone.utc)
+    with swagger.page.expect_response(lambda r: r.request.method == "POST" and r.url == swagger.origin + posts) as blocked:
+        error = swagger.execute("POST", posts, 429, body={"type": "STORY", "body": "한도 초과"})
+    finished = datetime.now(timezone.utc)
+
+    assert error["code"] == "NEW_MEMBER_POST_LIMIT"
+    retry_at = datetime.fromisoformat(error["retryAt"].replace("Z", "+00:00"))
+    assert retry_at.utcoffset() == timedelta(0)
+    assert retry_at == created + timedelta(hours=24)
+    retry_after = int(blocked.value.header_value("retry-after"))
+    assert math.ceil((retry_at - finished).total_seconds()) <= retry_after <= math.ceil((retry_at - started).total_seconds())
+
+    korea_time = datetime.fromtimestamp(math.ceil(retry_at.timestamp()), ZoneInfo("Asia/Seoul"))
+    shown = korea_time.strftime("%Y-%m-%d %H:%M:%S") + "(한국 시각)부터 다시 쓸 수 있습니다"
+    assert shown in error["message"]
+    live = swagger.page.locator(".live-responses-table tbody")
+    expect(live).to_contain_text(shown)
+    expect(live).to_contain_text(re.compile(rf"retry-after\s*:\s*{retry_after}\b", re.IGNORECASE))
+
+
 if __name__ == "__main__":
     origin, scenario = sys.argv[1:]
     with sync_playwright() as playwright:
@@ -74,6 +109,6 @@ if __name__ == "__main__":
             page.set_default_timeout(15000)
             swagger = Swagger(page, origin)
             swagger.login()
-            {"recipe_links": recipe_links}[scenario](swagger)
+            {"recipe_links": recipe_links, "post_retry_time": post_retry_time}[scenario](swagger)
         finally:
             browser.close()
