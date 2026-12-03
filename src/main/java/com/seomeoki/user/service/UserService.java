@@ -1,5 +1,6 @@
 package com.seomeoki.user.service;
 
+import com.seomeoki.agent.service.AgentService;
 import com.seomeoki.auth.repository.SocialAccountRepository;
 import com.seomeoki.common.ApiException;
 import com.seomeoki.file.service.FileService;
@@ -21,7 +22,6 @@ import java.util.Collection;
 import java.util.List;
 import org.springframework.data.domain.Limit;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -35,7 +35,8 @@ public class UserService {
     private static final int RECOMMEND_SIZE = 10;
     private static final int MENTION_SIZE = 8;
 
-    private static final Set<String> RESERVED_NICKNAMES = Set.of("me", "recommended", "admin");
+    private final AgentService agentService;
+    private final NameGuard nameGuard;
 
     private final UserRepository userRepository;
     private final TaxonomyService taxonomyService;
@@ -47,7 +48,9 @@ public class UserService {
 
     public UserService(UserRepository userRepository, TaxonomyService taxonomyService, FollowService followService,
             SocialAccountRepository socialAccountRepository, PostService postService,
-            RecommendationRepository recommendationRepository, FileService fileService) {
+            RecommendationRepository recommendationRepository, FileService fileService, AgentService agentService, NameGuard nameGuard) {
+        this.agentService = agentService;
+        this.nameGuard = nameGuard;
         this.recommendationRepository = recommendationRepository;
         this.fileService = fileService;
         this.userRepository = userRepository;
@@ -60,7 +63,9 @@ public class UserService {
     // 회원 행은 글과 위키 이력이 참조하므로 남기고 개인 정보만 지운다
     // 소셜 계정 연결을 지우므로 같은 계정으로 다시 로그인하면 새 회원이 된다
     public void withdraw(Long userId, WithdrawRequest request) {
-        User user = getNotWithdrawn(userId);
+        User user = userRepository.findForUpdate(userId).filter(u -> !u.isWithdrawn())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "회원을 찾을 수 없습니다"));
+        agentService.retireAllByOwner(userId);
         user.withdraw();
         socialAccountRepository.deleteByUserId(userId);
         followService.removeAllOf(userId);
@@ -72,7 +77,7 @@ public class UserService {
 
     public ProfileResponse onboard(Long userId, OnboardingRequest request) {
         User user = getActiveUser(userId);
-        checkNicknameFree(request.nickname(), userId);
+        nameGuard.requireAvailable(request.nickname(), userId, null);
         user.onboard(request.nickname(), taxonomyService.activeTopics(request.topicIds()),
                 taxonomyService.activeTools(request.toolIds()));
         return profile(user, userId);
@@ -84,7 +89,7 @@ public class UserService {
             throw new ApiException(HttpStatus.CONFLICT, "ONBOARDING_REQUIRED", "온보딩을 먼저 마쳐 주세요");
         }
         if (request.nickname() != null) {
-            checkNicknameFree(request.nickname(), userId);
+            nameGuard.requireAvailable(request.nickname(), userId, null);
             user.changeNickname(request.nickname());
         }
         if (request.bio() != null) {
@@ -178,14 +183,5 @@ public class UserService {
     private User getNotWithdrawn(Long userId) {
         return userRepository.findById(userId).filter(u -> !u.isWithdrawn())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "회원을 찾을 수 없습니다"));
-    }
-
-    private void checkNicknameFree(String nickname, Long userId) {
-        if (RESERVED_NICKNAMES.contains(nickname.toLowerCase())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "NICKNAME_RESERVED", "쓸 수 없는 닉네임입니다");
-        }
-        if (userRepository.existsByNicknameAndIdNot(nickname, userId)) {
-            throw new ApiException(HttpStatus.CONFLICT, "NICKNAME_TAKEN", "이미 쓰고 있는 닉네임입니다");
-        }
     }
 }

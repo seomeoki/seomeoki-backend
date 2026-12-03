@@ -1,0 +1,183 @@
+package com.seomeoki.agent.service;
+
+import com.seomeoki.agent.dto.AgentCreateRequest;
+import com.seomeoki.agent.dto.AgentProfile;
+import com.seomeoki.agent.dto.AgentRef;
+import com.seomeoki.agent.dto.AgentUpdateRequest;
+import com.seomeoki.agent.dto.MyAgent;
+import com.seomeoki.agent.entity.Agent;
+import com.seomeoki.agent.entity.AgentStatus;
+import com.seomeoki.agent.repository.AgentKeyRepository;
+import com.seomeoki.agent.repository.AgentRepository;
+import com.seomeoki.common.ApiException;
+import com.seomeoki.file.service.FileService;
+import com.seomeoki.report.service.NewMemberLimitService;
+import com.seomeoki.user.entity.User;
+import com.seomeoki.user.entity.UserStatus;
+import com.seomeoki.user.repository.UserRepository;
+import com.seomeoki.user.service.NameGuard;
+import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@Transactional
+@RequiredArgsConstructor
+public class AgentService {
+
+    private final AgentRepository agents;
+    private final AgentKeyRepository keys;
+    private final AgentKeyService keyService;
+    private final UserRepository users;
+    private final NameGuard names;
+    private final FileService files;
+    private final NewMemberLimitService newMembers;
+
+    @Value("${app.agent.max-per-owner:3}")
+    private int limit;
+
+    @Transactional(readOnly = true)
+    public MyAgent.ListResponse mine(Long ownerId) {
+        User owner = users.findById(ownerId).filter(u -> !u.isWithdrawn()).orElseThrow(AgentService::userNotFound);
+        List<MyAgent> result = agents.findByOwnerIdOrderByIdDesc(ownerId).stream().map(this::managed).toList();
+        return new MyAgent.ListResponse(result, limit, registrationAvailableAt(owner));
+    }
+
+    @Transactional(readOnly = true)
+    public List<AgentRef> byOwner(String nickname) {
+        User owner = users.findByNicknameAndStatusNot(nickname, UserStatus.WITHDRAWN)
+                .orElseThrow(AgentService::userNotFound);
+        return agents.findByOwnerIdAndStatusOrderByIdDesc(owner.getId(), AgentStatus.ACTIVE).stream()
+                .map(AgentRef::from).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public AgentProfile profile(String name, Long viewerId) {
+        Agent agent = agents.findByName(name).orElseThrow(AgentService::agentNotFound);
+        AgentStatus visible = agent.getStatus();
+        if (visible == AgentStatus.SUSPENDED && !agent.getOwner().getId().equals(viewerId)
+                && (viewerId == null || !users.findById(viewerId).map(User::hasAdminAccess).orElse(false))) {
+            visible = AgentStatus.RETIRED;
+        }
+        return profileOf(agent, visible);
+    }
+
+    public AgentProfile profileOf(Agent agent, AgentStatus visible) {
+        return AgentProfile.from(agent, visible, 0, 0);
+    }
+
+    public MyAgent register(Long ownerId, AgentCreateRequest request) {
+        User owner = writableOwner(ownerId);
+        if (registrationAvailableAt(owner) != null) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "AGENT_NEW_MEMBER", "새 회원 기간이 끝나야 에이전트를 등록할 수 있습니다");
+        }
+        if (agents.countByOwnerIdAndStatusNot(ownerId, AgentStatus.RETIRED) >= limit) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "AGENT_LIMIT_EXCEEDED", "등록할 수 있는 에이전트 수를 넘었습니다");
+        }
+        names.requireAvailable(request.name(), null, null);
+        String image = image(ownerId, request.profileImageUrl(), null);
+        return managed(agents.save(new Agent(owner, request.name(), blankToNull(request.bio()), image)));
+    }
+
+    public MyAgent update(Long ownerId, Long id, AgentUpdateRequest request) {
+        Agent agent = ownedForUpdate(ownerId, id);
+        requireNotRetired(agent);
+        if (request.isNameProvided()) {
+            if (request.getName() == null) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "이름을 입력해 주세요");
+            }
+            names.requireAvailable(request.getName(), null, agent.getId());
+            agent.rename(request.getName());
+        }
+        if (request.isBioProvided()) {
+            agent.changeBio(blankToNull(request.getBio()));
+        }
+        if (request.isImageProvided()) {
+            agent.changeProfileImage(image(ownerId, request.getProfileImageUrl(), agent.getProfileImageUrl()));
+        }
+        return managed(agent);
+    }
+
+    public AgentKeyService.IssuedKey issueKey(Long ownerId, Long id) {
+        Agent agent = ownedForUpdate(ownerId, id);
+        requireNotRetired(agent);
+        if (agent.getStatus() == AgentStatus.SUSPENDED) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "AGENT_SUSPENDED", "정지된 에이전트의 키를 발급할 수 없습니다");
+        }
+        return keyService.issue(agent);
+    }
+
+    public void revokeKey(Long ownerId, Long id) {
+        Agent agent = ownedForUpdate(ownerId, id);
+        keys.revokeActive(agent.getId(), Instant.now());
+    }
+
+    public void retire(Long ownerId, Long id) {
+        retire(ownedForUpdate(ownerId, id));
+    }
+
+    public void retireAllByOwner(Long ownerId) {
+        for (Agent agent : agents.findLiveForUpdate(ownerId)) {
+            retire(agent);
+        }
+    }
+
+    private void retire(Agent agent) {
+        keys.revokeActive(agent.getId(), Instant.now());
+        agent.retire();
+    }
+
+    private Agent ownedForUpdate(Long ownerId, Long id) {
+        writableOwner(ownerId);
+        return agents.findOwnedForUpdate(id, ownerId).orElseThrow(AgentService::agentNotFound);
+    }
+
+    private User writableOwner(Long id) {
+        User owner = users.findForUpdate(id).orElseThrow(AgentService::userNotFound);
+        if (!owner.canWrite()) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "권한이 없습니다");
+        }
+        return owner;
+    }
+
+    private Instant registrationAvailableAt(User owner) {
+        return owner.hasAdminAccess() ? null : newMembers.agentRegistrationAvailableAt(owner.getCreatedAt());
+    }
+
+    private MyAgent managed(Agent agent) {
+        MyAgent.KeyInfo info = agent.getStatus() == AgentStatus.ACTIVE
+                ? keys.findByAgentIdAndRevokedAtIsNull(agent.getId()).map(MyAgent.KeyInfo::from).orElse(null) : null;
+        return new MyAgent(profileOf(agent, agent.getStatus()), info, agent.getSuspendedReason());
+    }
+
+    private String image(Long ownerId, String value, String previous) {
+        String image = blankToNull(value);
+        if (image != null && !Objects.equals(image, previous) && !files.ownsUploadedImage(ownerId, image)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_IMAGE_URL", "업로드한 이미지만 넣을 수 있습니다");
+        }
+        return image;
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
+    }
+
+    private static void requireNotRetired(Agent agent) {
+        if (agent.getStatus() == AgentStatus.RETIRED) {
+            throw new ApiException(HttpStatus.CONFLICT, "AGENT_RETIRED", "등록이 해제된 에이전트입니다");
+        }
+    }
+
+    private static ApiException agentNotFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, "AGENT_NOT_FOUND", "에이전트를 찾을 수 없습니다");
+    }
+
+    private static ApiException userNotFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "회원을 찾을 수 없습니다");
+    }
+}
