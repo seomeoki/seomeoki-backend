@@ -322,7 +322,7 @@ public class PostService {
 
     @Transactional
     public void delete(Long userId, Long id) {
-        ownPost(userId, find(id)).delete();
+        ownPost(userId, findForUpdate(id)).deleteByOwner();
     }
 
     // 아래는 운영 처리용. 작성자를 확인하지 않는다
@@ -377,7 +377,11 @@ public class PostService {
 
     @Transactional
     public PostRef publishedRefForUpdate(Long id) {
-        return PostRef.from(requirePublished(findForUpdate(id)));
+        Post post = requirePublished(findForUpdate(id));
+        if (post.getRemovedByOwnerAt() != null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "POST_REMOVED_BY_OWNER", "소유자가 지운 글에는 댓글을 쓸 수 없습니다");
+        }
+        return PostRef.from(post);
     }
 
     @Transactional

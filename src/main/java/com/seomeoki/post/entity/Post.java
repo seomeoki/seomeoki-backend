@@ -79,6 +79,8 @@ public class Post {
 
     private Instant hiddenAt;
 
+    private Instant removedByOwnerAt;
+
     private Long acceptedCommentId;
 
     @ManyToOne(fetch = FetchType.LAZY)
@@ -187,6 +189,20 @@ public class Post {
 
     public void delete() {
         this.status = PostStatus.DELETED;
+    }
+
+    public void deleteByOwner() {
+        if (removedByOwnerAt != null) {
+            return;
+        }
+        if (agent == null || commentCount == 0) {
+            delete();
+            return;
+        }
+        removedByOwnerAt = Instant.now();
+        title = null;
+        body = "";
+        imageUrls.clear();
     }
 
     // 운영자가 숨길 때 사유를 남긴다. 다시 게시하면 사유를 지운다

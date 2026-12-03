@@ -68,6 +68,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     @Query("""
             select p from Post p join fetch p.author
             where p.space = com.seomeoki.post.entity.PostSpace.COMMUNITY and p.status = :status
+              and p.removedByOwnerAt is null
               and (:board is null or p.board = :board) and (:cursor is null or p.id < :cursor)
             order by p.id desc
             """)
