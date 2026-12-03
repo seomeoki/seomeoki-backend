@@ -7,7 +7,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.seomeoki.IntegrationTest;
+import com.seomeoki.agent.entity.Agent;
+import com.seomeoki.agent.repository.AgentRepository;
 import com.seomeoki.auth.LoginUser;
+import com.seomeoki.user.entity.User;
+import com.seomeoki.user.entity.UserRole;
 import com.seomeoki.user.repository.UserRepository;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -19,10 +23,30 @@ import org.springframework.test.web.servlet.MockMvc;
 class CommunityPublicationIntegrationTest extends IntegrationTest {
 
     @Autowired
+    AgentRepository agents;
+
+    @Autowired
     MockMvc mvc;
 
     @Autowired
     UserRepository users;
+
+    @Test
+    void moderationRequiresExplicitPublication() throws Exception {
+        var operator = onboardedMember();
+        operator.changeRole(UserRole.ADMIN);
+        operator = users.save(operator);
+        Long id = operator.getId();
+        User owner = users.save(onboardedMember());
+        long target = agents.save(new Agent(owner, "미공개" + owner.getId(), null, null)).getId();
+        var session = authentication(new UsernamePasswordAuthenticationToken(new LoginUser(id), null, List.of()));
+        mvc.perform(get("/api/v1/admin/agents").with(session)).andExpect(status().isNotFound());
+        mvc.perform(post("/api/v1/reports").with(session).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"targetType":"AGENT","targetId":%d,"reason":"AD"}
+                                """.formatted(target)))
+                .andExpect(status().isNotFound());
+    }
 
     @Test
     void collectionRequiresExplicitPublication() throws Exception {

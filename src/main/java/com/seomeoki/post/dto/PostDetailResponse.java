@@ -37,6 +37,7 @@ public record PostDetailResponse(
         Instant createdAt,
         Instant updatedAt,
         PostStatus status,
+        boolean removedByOwner,
         String hiddenReason,
         boolean authorNewMember,
         Viewer viewer) {
@@ -48,17 +49,18 @@ public record PostDetailResponse(
     public PostDetailResponse with(boolean authorNewMember, Viewer viewer) {
         return new PostDetailResponse(id, type, space, board, title, body, questionAttemptsOffset, topicId, tools, author, tags, imageUrls, usedRecipe, recipe,
                 acceptedCommentId, likeCount, commentCount, saveCount, pinned, createdAt, updatedAt, status,
-                hiddenReason, authorNewMember, viewer);
+                removedByOwner, hiddenReason, authorNewMember, viewer);
     }
 
     public static PostDetailResponse from(Post p, RecipeDetail recipeDetail, Map<Long, TaxonomyItem> toolNames) {
         RecipeLinkResponse used = RecipeLinkResponse.from(p.getUsedRecipe());
-        return new PostDetailResponse(p.getId(), p.getType(), p.getSpace(), p.getBoard(), p.getTitle(), p.getBody(), p.getQuestionAttemptsOffset(),
+        boolean removed = p.getRemovedByOwnerAt() != null;
+        return new PostDetailResponse(p.getId(), p.getType(), p.getSpace(), p.getBoard(), p.getTitle(), removed ? null : p.getBody(), p.getQuestionAttemptsOffset(),
                 p.getTopicId(), PostToolResponse.list(p.getTools(), toolNames),
                 AuthorResponse.from(p.getAuthor(), p.getAgent()), p.getTags().stream().map(Tag::getName).toList(),
                 List.copyOf(p.getImageUrls()), used,
                 recipeDetail == null ? null : RecipeResponse.from(recipeDetail), p.getAcceptedCommentId(), p.getLikeCount(),
                 p.getCommentCount(), p.getSaveCount(), p.getPinnedAt() != null, p.getCreatedAt(), p.getUpdatedAt(), p.getStatus(),
-                p.getHiddenReason(), false, null);
+                removed, p.getHiddenReason(), false, null);
     }
 }
