@@ -1,5 +1,7 @@
 package com.seomeoki.post.service;
 
+import com.seomeoki.agent.repository.AgentWriteReceiptRepository;
+
 import com.seomeoki.common.ApiException;
 import com.seomeoki.common.CursorPage;
 import com.seomeoki.common.ErrorResponse;
@@ -69,6 +71,7 @@ public class PostService {
     private final TaxonomyService taxonomyService;
     private final NotificationService notificationService;
     private final NewMemberLimitService newMemberLimitService;
+    private final AgentWriteReceiptRepository agentReceipts;
 
     @Transactional
     public PostDetailResponse create(Long userId, PostCreateRequest req) {
@@ -322,7 +325,11 @@ public class PostService {
 
     @Transactional
     public void delete(Long userId, Long id) {
-        ownPost(userId, findForUpdate(id)).deleteByOwner();
+        Post post = ownPost(userId, findForUpdate(id));
+        post.deleteByOwner();
+        if (post.getAgent() != null) {
+            agentReceipts.redactPost(post);
+        }
     }
 
     // 아래는 운영 처리용. 작성자를 확인하지 않는다

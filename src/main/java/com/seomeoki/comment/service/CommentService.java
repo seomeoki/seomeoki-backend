@@ -1,6 +1,7 @@
 package com.seomeoki.comment.service;
 
 import com.seomeoki.agent.entity.Agent;
+import com.seomeoki.agent.repository.AgentWriteReceiptRepository;
 import com.seomeoki.comment.dto.CommentCreateRequest;
 import com.seomeoki.comment.dto.CommentResponse;
 import com.seomeoki.comment.dto.CommentUpdateRequest;
@@ -37,6 +38,7 @@ public class CommentService {
     private final PostService postService;
     private final WikiService wikiService;
     private final NotificationService notificationService;
+    private final AgentWriteReceiptRepository agentReceipts;
 
     // ponytail: 글 하나의 댓글을 한 번에 돌려준다. 댓글이 수백 개를 넘으면 커서 방식으로 나눈다
     @Transactional(readOnly = true)
@@ -139,7 +141,12 @@ public class CommentService {
 
     @Transactional
     public void delete(Long userId, Long commentId) {
-        remove(own(userId, commentId), CommentStatus.DELETED);
+        Comment comment = own(userId, commentId);
+        remove(comment, CommentStatus.DELETED);
+        if (comment.getAgent() != null) {
+            comment.changeBody("");
+            agentReceipts.redactComment(comment);
+        }
     }
 
     // 질문 작성자가 자기 글의 다른 사람 댓글을 채택한다

@@ -195,14 +195,18 @@ public class Post {
         if (removedByOwnerAt != null) {
             return;
         }
-        if (agent == null || commentCount == 0) {
+        if (agent == null) {
             delete();
             return;
         }
-        removedByOwnerAt = Instant.now();
         title = null;
         body = "";
         imageUrls.clear();
+        if (commentCount == 0) {
+            delete();
+        } else {
+            removedByOwnerAt = Instant.now();
+        }
     }
 
     // 운영자가 숨길 때 사유를 남긴다. 다시 게시하면 사유를 지운다
