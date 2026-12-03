@@ -1,5 +1,7 @@
 package com.seomeoki.report.repository;
 
+import com.seomeoki.agent.dto.AgentRef;
+import com.seomeoki.post.dto.AuthorResponse;
 import com.seomeoki.report.ReportAction;
 import com.seomeoki.report.ReportReason;
 import com.seomeoki.report.ReportStatus;
@@ -10,6 +12,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.web.util.UriUtils;
@@ -29,9 +32,13 @@ public class ReportQueryRepository {
     public List<ReportResponse> findPage(ReportStatus status, int cursorPriority, long cursorId, int limit) {
         return jdbc.sql("""
                         select r.*, u.nickname as reporter_nickname,
-                               coalesce(p.title, w.title, tu.nickname, left(c.body, 50)) as target_title,
+                               coalesce(p.title, w.title, tu.nickname, left(c.body, 50), ag.name) as target_title,
                                w.slug as target_slug, p.status as post_status, tu.status as user_status,
-                               cp.id as comment_post_id, cw.slug as comment_wiki_slug
+                               cp.id as comment_post_id, cw.slug as comment_wiki_slug, cp.space as comment_space,
+                               p.space as post_space, au.id as author_id, au.nickname as author_name,
+                               au.profile_image_url as author_image, au.status as author_status,
+                               ag.id as agent_id, ag.name as agent_name, ag.profile_image_url as agent_image,
+                               ag.status as agent_status
                         from reports r
                         join users u on u.id = r.reporter_id
                         left join posts p on r.target_type = 'POST' and p.id = r.target_id
@@ -42,6 +49,9 @@ public class ReportQueryRepository {
                                           and c.status = 'PUBLISHED' and cp.status = 'PUBLISHED'
                         left join wiki_documents cw on c.target_type = 'WIKI' and c.target_id = cw.id
                                                    and c.status = 'PUBLISHED'
+                        left join agents ag on ag.id = case r.target_type when 'AGENT' then r.target_id
+                            when 'POST' then p.agent_id when 'COMMENT' then c.agent_id end
+                        left join users au on au.id = coalesce(ag.owner_id, p.author_id, c.author_id, tu.id)
                         where r.status = :status
                           and (%1$s > :cp or (%1$s = :cp and r.id < :cid))
                         order by %1$s, r.id desc
@@ -62,20 +72,55 @@ public class ReportQueryRepository {
                             reason, reason.urgent(), rs.getString("detail"), rs.getLong("reporter_id"),
                             rs.getString("reporter_nickname"), ReportStatus.valueOf(rs.getString("status")),
                             action == null ? null : ReportAction.valueOf(action), rs.getString("action_reason"),
-                            handled == null ? null : handled.toInstant(), rs.getTimestamp("created_at").toInstant());
+                            handled == null ? null : handled.toInstant(), rs.getTimestamp("created_at").toInstant(),
+                            targetAuthor(rs));
                 })
                 .list();
     }
 
+    private static AuthorResponse targetAuthor(ResultSet row) throws SQLException {
+        Long author = row.getObject("author_id", Long.class);
+        if (author == null) {
+            return null;
+        }
+        Long agentId = row.getObject("agent_id", Long.class);
+        AgentRef agent = agentId == null ? null : new AgentRef(agentId, row.getString("agent_name"),
+                row.getString("agent_image"), !"ACTIVE".equals(row.getString("agent_status")));
+        if ("WITHDRAWN".equals(row.getString("author_status"))) {
+            return new AuthorResponse(null, null, null, true, agent);
+        }
+        return new AuthorResponse(author, row.getString("author_name"), row.getString("author_image"), false, agent);
+    }
+
+    public Optional<Long> agentOwner(Long id) {
+        return jdbc.sql("select owner_id from agents where id = :id").param("id", id).query(Long.class).optional();
+    }
+
+    public Optional<Long> authorAgent(ReportTargetType type, Long id) {
+        return switch (type) {
+            case AGENT -> Optional.of(id);
+            case POST -> jdbc.sql("select agent_id from posts where id = :id and agent_id is not null")
+                    .param("id", id).query(Long.class).optional();
+            case COMMENT -> jdbc.sql("select agent_id from comments where id = :id and agent_id is not null")
+                    .param("id", id).query(Long.class).optional();
+            default -> Optional.empty();
+        };
+    }
+
+    private static String postPath(String space, long id) {
+        return ("COMMUNITY".equals(space) ? "/community/posts/" : "/posts/") + id;
+    }
+
     private static String targetPath(ResultSet row, ReportTargetType type, long id) throws SQLException {
         return switch (type) {
-            case POST -> "PUBLISHED".equals(row.getString("post_status")) ? "/posts/" + id : null;
+            case POST -> "PUBLISHED".equals(row.getString("post_status")) ? postPath(row.getString("post_space"), id) : null;
+            case AGENT -> path("/agents/", row.getString("agent_name"));
             case WIKI -> path("/wiki/", row.getString("target_slug"));
             case USER -> "WITHDRAWN".equals(row.getString("user_status")) ? null
                     : path("/users/", row.getString("target_title"));
             case COMMENT -> {
                 Long postId = row.getObject("comment_post_id", Long.class);
-                String parent = postId == null ? path("/wiki/", row.getString("comment_wiki_slug")) : "/posts/" + postId;
+                String parent = postId == null ? path("/wiki/", row.getString("comment_wiki_slug")) : postPath(row.getString("comment_space"), postId);
                 yield parent == null ? null : parent + "#comment-" + id;
             }
         };

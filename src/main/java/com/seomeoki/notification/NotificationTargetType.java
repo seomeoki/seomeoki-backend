@@ -1,5 +1,5 @@
 package com.seomeoki.notification;
 
 public enum NotificationTargetType {
-    POST, COMMENT, WIKI, USER
+    POST, COMMENT, WIKI, USER, AGENT
 }

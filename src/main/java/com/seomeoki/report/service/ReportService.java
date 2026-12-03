@@ -1,5 +1,6 @@
 package com.seomeoki.report.service;
 
+import com.seomeoki.admin.service.AgentModerationService;
 import com.seomeoki.comment.service.CommentService;
 import com.seomeoki.common.ApiException;
 import com.seomeoki.common.CursorPage;
@@ -20,6 +21,7 @@ import com.seomeoki.report.repository.ReportRepository;
 import com.seomeoki.user.service.UserService;
 import com.seomeoki.wiki.service.WikiService;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -32,7 +34,11 @@ public class ReportService {
             ReportAction.REQUEST_EDIT, "수정 요청", ReportAction.HIDE, "숨김", ReportAction.DELETE, "삭제",
             ReportAction.RESTRICT_AUTHOR, "계정 제한");
 
+    @Value("${app.community.enabled:false}")
+    private boolean communityEnabled;
+
     private final ReportRepository reportRepository;
+    private final AgentModerationService agentModeration;
     private final ReportQueryRepository queryRepository;
     private final PostService postService;
     private final WikiService wikiService;
@@ -42,7 +48,9 @@ public class ReportService {
 
     public ReportService(ReportRepository reportRepository, ReportQueryRepository queryRepository,
             PostService postService, WikiService wikiService, UserService userService,
-            CommentService commentService, NotificationService notificationService) {
+            CommentService commentService, NotificationService notificationService,
+            AgentModerationService agentModeration) {
+        this.agentModeration = agentModeration;
         this.reportRepository = reportRepository;
         this.queryRepository = queryRepository;
         this.postService = postService;
@@ -104,6 +112,11 @@ public class ReportService {
         }
         ReportTargetType type = report.getTargetType();
         Long authorId = authorOf(type, report.getTargetId());
+        if (queryRepository.resolveTarget(type, report.getTargetId(), adminId, action, actionReason) == 0) {
+            throw new ApiException(HttpStatus.CONFLICT, "REPORT_ALREADY_HANDLED", "이미 처리된 신고입니다");
+        }
+        Long agentId = action == ReportAction.RESTRICT_AUTHOR
+                ? queryRepository.authorAgent(type, report.getTargetId()).orElse(null) : null;
         switch (action) {
             case DISMISS, REQUEST_EDIT -> {
             }
@@ -114,16 +127,24 @@ public class ReportService {
                     postService.hide(postOnly(type, report.getTargetId()), actionReason);
                 }
             }
-            case DELETE -> postService.delete(postOnly(type, report.getTargetId()));
+            case DELETE -> {
+                if (type == ReportTargetType.COMMENT && queryRepository.authorAgent(type, report.getTargetId()).isPresent()) {
+                    commentService.delete(report.getTargetId());
+                } else {
+                    postService.delete(postOnly(type, report.getTargetId()));
+                }
+            }
             case RESTRICT_AUTHOR -> {
-                if (authorId == null) {
+                if (agentId != null) {
+                    agentModeration.changeStatus(agentId, true, actionReason);
+                } else if (authorId != null) {
+                    userService.restrict(authorId, actionReason);
+                } else {
                     throw unsupported();
                 }
-                userService.restrict(authorId, actionReason);
             }
         }
-        queryRepository.resolveTarget(type, report.getTargetId(), adminId, action, actionReason);
-        if (action != ReportAction.DISMISS && authorId != null) {
+        if (action != ReportAction.DISMISS && authorId != null && agentId == null) {
             notificationService.notify(authorId, NotificationType.REPORT_ACTION, null,
                     NotificationTargetType.valueOf(type.name()), report.getTargetId(),
                     ACTION_NAMES.get(action) + ". 사유: " + actionReason);
@@ -133,6 +154,12 @@ public class ReportService {
     // 대상이 있는지 확인하고 작성자 id를 돌려준다. 위키 문서는 작성자가 따로 없어 null
     private Long authorOf(ReportTargetType type, Long targetId) {
         return switch (type) {
+            case AGENT -> {
+                if (!communityEnabled) {
+                    throw targetNotFound();
+                }
+                yield queryRepository.agentOwner(targetId).orElseThrow(ReportService::targetNotFound);
+            }
             case POST -> postService.findAuthorId(targetId).orElseThrow(ReportService::targetNotFound);
             case WIKI -> {
                 if (!wikiService.exists(targetId)) {
