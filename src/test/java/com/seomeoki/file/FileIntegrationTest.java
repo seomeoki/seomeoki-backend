@@ -3,6 +3,7 @@ package com.seomeoki.file;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -53,8 +54,7 @@ class FileIntegrationTest extends IntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         String uploadUrl = JsonPath.read(res, "$.uploadUrl");
         String fileUrl = JsonPath.read(res, "$.fileUrl");
-        assertThat(uploadUrl).startsWith("http://localhost:8333/seomeoki/images/" + id + "/")
-                .contains("X-Amz-Signature=").contains("content-length");
+        assertThat(uploadUrl).startsWith("/api/v1/files/uploads/");
         assertThat(fileUrl).endsWith(".png");
         String name = fileUrl.substring(fileUrl.lastIndexOf('/') + 1);
         HeadObjectRequest object = HeadObjectRequest.builder().bucket("seomeoki")
@@ -64,6 +64,29 @@ class FileIntegrationTest extends IntegrationTest {
         assertThat(fileService.ownsUploadedImage(id, fileUrl)).isFalse();
         assertThat(fileService.ownsUploadedImage(id, fileUrl)).isTrue();
         assertThat(fileService.ownsUploadedImage(id, "https://example.com/images/a.png")).isFalse();
+    }
+
+    @Test
+    void uploadRequiresOwnerCsrfAndDecodableImage() throws Exception {
+        long owner = userRepository.save(onboardedMember()).getId();
+        long other = userRepository.save(onboardedMember()).getId();
+        var out = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(2, 2,
+                java.awt.image.BufferedImage.TYPE_INT_RGB), "PNG", out);
+        byte[] image = out.toByteArray();
+        var ticket = fileService.presignImage(owner, new PresignRequest("image/png", (long) image.length));
+        mvc.perform(put(ticket.uploadUrl()).with(login(owner)).contentType("image/png").content(image))
+                .andExpect(status().isForbidden());
+        mvc.perform(put(ticket.uploadUrl()).with(csrf()).contentType("image/png").content(image))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(put(ticket.uploadUrl()).with(login(other)).with(csrf()).contentType("image/png").content(image))
+                .andExpect(status().isNotFound());
+        mvc.perform(put(ticket.uploadUrl()).with(login(owner)).with(csrf()).contentType("image/png").content(new byte[image.length]))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put(ticket.uploadUrl()).with(login(owner)).with(csrf()).contentType("image/png").content(image))
+                .andExpect(status().isNoContent());
+        mvc.perform(put(ticket.uploadUrl()).with(login(owner)).with(csrf()).contentType("image/png").content(image))
+                .andExpect(status().isNotFound());
     }
 
     @Test
