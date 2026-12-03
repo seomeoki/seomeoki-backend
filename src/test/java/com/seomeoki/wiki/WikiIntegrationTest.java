@@ -68,7 +68,26 @@ class WikiIntegrationTest extends IntegrationTest {
 
         create(editor, title.toUpperCase(), "중복")
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("WIKI_SLUG_TAKEN"));
+                .andExpect(jsonPath("$.code").value("WIKI_SLUG_TAKEN"))
+                .andExpect(jsonPath("$.slug").value(slug));
+    }
+
+    @Test
+    void reservedNamesUseFreeAddressesAndDuplicatesReturnTheExistingSlug() throws Exception {
+        Long editor = newUser(UserRole.MEMBER);
+        create(editor, "New-1", "기존 주소").andExpect(status().isCreated());
+        create(editor, "New", "새 문서 제목").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.slug").value("new-2"));
+        create(editor, "NEW", "중복 제목").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("WIKI_SLUG_TAKEN"))
+                .andExpect(jsonPath("$.slug").value("new-2"));
+        create(editor, "Recent", "최근 문서 제목").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.slug").value("recent-1"));
+        mvc.perform(get("/api/v1/wiki/new-1")).andExpect(jsonPath("$.body").value("기존 주소"));
+        mvc.perform(get("/api/v1/wiki/new-2")).andExpect(jsonPath("$.title").value("New"));
+        mvc.perform(get("/api/v1/wiki/recent-1")).andExpect(jsonPath("$.title").value("Recent"));
+        mvc.perform(get("/api/v1/wiki/recent")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isArray());
     }
 
     @Test
@@ -314,6 +333,38 @@ class WikiIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void relatedWikiListsOnlyDocumentsThatUseThePublishedPost() throws Exception {
+        Long editor = newUser(UserRole.MEMBER);
+        Long source = newPost(editor, "QUESTION", "PUBLISHED");
+        Long otherPost = newPost(editor, "RECIPE", "PUBLISHED");
+        Long unlinked = newPost(editor, "QUESTION", "PUBLISHED");
+        String first = slug(create(editor, "근거 첫 " + unique(), "본문"));
+        String second = slug(create(editor, "근거 둘 " + unique(), "본문"));
+        String other = slug(create(editor, "다른 근거 " + unique(), "본문"));
+        wikiService.addSource(false, first, source);
+        wikiService.addSource(false, second, source);
+        wikiService.addSource(false, other, otherPost);
+        edit(editor, first, "수정 본문", 1).andExpect(status().isOk());
+
+        String url = "/api/v1/posts/{id}/wiki";
+        mvc.perform(get(url, source)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").isNumber())
+                .andExpect(jsonPath("$[0].slug").value(first))
+                .andExpect(jsonPath("$[0].title").isString())
+                .andExpect(jsonPath("$[0].kind").value("TOOL"))
+                .andExpect(jsonPath("$[0].revisionNo").value(2))
+                .andExpect(jsonPath("$[0].updatedAt").isString())
+                .andExpect(jsonPath("$[1].slug").value(second));
+        mvc.perform(get(url, unlinked)).andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        mvc.perform(get(url, Long.MAX_VALUE)).andExpect(status().isNotFound());
+        for (String state : List.of("HIDDEN", "DELETED")) {
+            jdbc.update("update posts set status = ? where id = ?", state, source);
+            mvc.perform(get(url, source)).andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
     void missingDocumentIs404() throws Exception {
         mvc.perform(get("/api/v1/wiki/없는-문서-" + unique()))
                 .andExpect(status().isNotFound())
@@ -357,7 +408,7 @@ class WikiIntegrationTest extends IntegrationTest {
     }
 
     private Long newUser(UserRole role) {
-        User user = User.newMember();
+        User user = onboardedMember();
         user.changeRole(role);
         return userRepository.save(user).getId();
     }
