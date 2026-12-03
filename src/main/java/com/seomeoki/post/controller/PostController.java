@@ -7,6 +7,7 @@ import com.seomeoki.post.dto.PostDetailResponse;
 import com.seomeoki.post.dto.PostSummaryResponse;
 import com.seomeoki.post.dto.PostUpdateRequest;
 import com.seomeoki.post.entity.PostType;
+import com.seomeoki.recipe.entity.DevStage;
 import com.seomeoki.post.service.PostService;
 import com.seomeoki.wiki.dto.WikiSummaryResponse;
 import com.seomeoki.wiki.service.WikiService;
@@ -46,11 +47,12 @@ public class PostController {
             @RequestParam(required = false) PostType type,
             @RequestParam(required = false) String topic,
             @RequestParam(required = false) String tool,
+            @RequestParam(required = false) DevStage devStage,
             @RequestParam(defaultValue = "false") boolean unanswered,
             @RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
         return postService.list(loginUser == null ? null : loginUser.id(),
-                new PostListQuery(feed, sort, type, topic, tool, unanswered, cursor, size));
+                new PostListQuery(feed, sort, type, topic, tool, devStage, unanswered, cursor, size));
     }
 
     @PostMapping

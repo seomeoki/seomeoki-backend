@@ -18,5 +18,6 @@ public record RecipeRequest(
         @Size(max = 20) List<@NotBlank @Size(max = 20000) String> steps,
         @Size(max = 5000) String resultText,
         @Size(max = 500) @Pattern(regexp = "https?://.+") String resultLink,
-        @Size(max = 5000) String troubleshooting) {
+        @Size(max = 5000) String troubleshooting,
+        Long sourceRecipeId) {
 }
