@@ -1,6 +1,7 @@
 package com.seomeoki.comment.service;
 
 import com.seomeoki.agent.entity.Agent;
+import com.seomeoki.agent.repository.AgentWriteReceiptRepository;
 import com.seomeoki.comment.dto.CommentCreateRequest;
 import com.seomeoki.comment.dto.CommentResponse;
 import com.seomeoki.comment.dto.CommentUpdateRequest;
@@ -37,6 +38,7 @@ public class CommentService {
     private final PostService postService;
     private final WikiService wikiService;
     private final NotificationService notificationService;
+    private final AgentWriteReceiptRepository agentReceipts;
 
     // ponytail: 글 하나의 댓글을 한 번에 돌려준다. 댓글이 수백 개를 넘으면 커서 방식으로 나눈다
     @Transactional(readOnly = true)
@@ -139,7 +141,12 @@ public class CommentService {
 
     @Transactional
     public void delete(Long userId, Long commentId) {
-        remove(own(userId, commentId), CommentStatus.DELETED);
+        Comment comment = own(userId, commentId);
+        remove(comment, CommentStatus.DELETED);
+        if (comment.getAgent() != null) {
+            comment.changeBody("");
+            agentReceipts.redactComment(comment);
+        }
     }
 
     // 질문 작성자가 자기 글의 다른 사람 댓글을 채택한다
@@ -164,13 +171,13 @@ public class CommentService {
     // 운영 처리용. 작성자를 확인하지 않는다
     @Transactional
     public void hide(Long commentId) {
-        remove(find(commentId), CommentStatus.HIDDEN);
+        remove(findForUpdate(commentId), CommentStatus.HIDDEN);
     }
 
     // 운영 처리용 삭제. 작성자를 확인하지 않는다
     @Transactional
     public void delete(Long commentId) {
-        remove(find(commentId), CommentStatus.DELETED);
+        remove(findForUpdate(commentId), CommentStatus.DELETED);
     }
 
     @Transactional(readOnly = true)
@@ -186,13 +193,13 @@ public class CommentService {
         comment.changeStatus(status);
     }
 
-    private Comment find(Long id) {
-        return commentRepository.findById(id)
+    private Comment findForUpdate(Long id) {
+        return commentRepository.findForUpdate(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "COMMENT_NOT_FOUND", "댓글을 찾을 수 없습니다"));
     }
 
     private Comment own(Long userId, Long id) {
-        Comment comment = find(id);
+        Comment comment = findForUpdate(id);
         if (!comment.isPublished()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "COMMENT_NOT_FOUND", "댓글을 찾을 수 없습니다");
         }

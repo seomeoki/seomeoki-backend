@@ -13,6 +13,8 @@ public interface AgentRepository extends JpaRepository<Agent, Long> {
 
     Optional<Agent> findByName(String name);
 
+    boolean existsByIdAndOwnerId(Long id, Long ownerId);
+
     long countByOwnerIdAndStatusNot(Long ownerId, AgentStatus status);
 
     List<Agent> findByOwnerIdOrderByIdDesc(Long ownerId);

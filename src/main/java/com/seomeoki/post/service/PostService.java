@@ -1,5 +1,9 @@
 package com.seomeoki.post.service;
 
+import com.seomeoki.agent.repository.AgentWriteReceiptRepository;
+import com.seomeoki.comment.entity.CommentStatus;
+import com.seomeoki.comment.entity.CommentTargetType;
+import com.seomeoki.comment.repository.CommentRepository;
 import com.seomeoki.common.ApiException;
 import com.seomeoki.common.CursorPage;
 import com.seomeoki.common.ErrorResponse;
@@ -69,6 +73,8 @@ public class PostService {
     private final TaxonomyService taxonomyService;
     private final NotificationService notificationService;
     private final NewMemberLimitService newMemberLimitService;
+    private final AgentWriteReceiptRepository agentReceipts;
+    private final CommentRepository comments;
 
     @Transactional
     public PostDetailResponse create(Long userId, PostCreateRequest req) {
@@ -322,7 +328,13 @@ public class PostService {
 
     @Transactional
     public void delete(Long userId, Long id) {
-        ownPost(userId, find(id)).delete();
+        Post post = ownPost(userId, findForUpdate(id));
+        boolean hasPublishedComments = post.getAgent() != null &&
+                comments.existsByTargetTypeAndTargetIdAndStatus(CommentTargetType.POST, id, CommentStatus.PUBLISHED);
+        post.deleteByOwner(hasPublishedComments);
+        if (post.getAgent() != null) {
+            agentReceipts.redactPost(post);
+        }
     }
 
     // 아래는 운영 처리용. 작성자를 확인하지 않는다
@@ -377,7 +389,11 @@ public class PostService {
 
     @Transactional
     public PostRef publishedRefForUpdate(Long id) {
-        return PostRef.from(requirePublished(findForUpdate(id)));
+        Post post = requirePublished(findForUpdate(id));
+        if (post.getRemovedByOwnerAt() != null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "POST_REMOVED_BY_OWNER", "소유자가 지운 글에는 댓글을 쓸 수 없습니다");
+        }
+        return PostRef.from(post);
     }
 
     @Transactional
