@@ -78,7 +78,15 @@ public class User {
     }
 
     public boolean isOnboarded() {
-        return onboardedAt != null;
+        return onboardedAt != null && agreedAt != null;
+    }
+
+    public boolean canWrite() {
+        return status == UserStatus.ACTIVE && isOnboarded();
+    }
+
+    public boolean hasAdminAccess() {
+        return canWrite() && role == UserRole.ADMIN;
     }
 
     public boolean isWithdrawn() {

@@ -31,6 +31,31 @@ public class WikiQueryRepository {
         this.jdbc = jdbc;
     }
 
+    public List<Long> findRelatedPostIds(Long documentId, String title) {
+        return jdbc.sql("""
+                        with matched_tools as (
+                            select id from tools where active and lower(name) = lower(:title)
+                        )
+                        select p.id from posts p
+                        where p.status = 'PUBLISHED' and p.type in ('RECIPE', 'QUESTION')
+                          and not exists (select 1 from wiki_sources s
+                                          where s.document_id = :document and s.post_id = p.id)
+                          and (exists (select 1 from post_tools pt join matched_tools t on t.id = pt.tool_id
+                                       where pt.post_id = p.id)
+                               or (not exists (select 1 from matched_tools)
+                                   and strpos(lower(p.title), lower(:title)) > 0))
+                        order by p.id desc limit 3
+                        """)
+                .param("document", documentId).param("title", title)
+                .query(Long.class).list();
+    }
+
+    // 예약 주소와 숫자 접미사 주소가 동시에 배정되지 않도록 한다
+    public void lockReservedSlug(String slug) {
+        jdbc.sql("select pg_advisory_xact_lock(hashtext('wiki_slug'), hashtext(:slug))")
+                .param("slug", slug).query((rs, i) -> true).single();
+    }
+
     public List<WikiSummaryResponse> findDocuments(WikiKind kind, long cursor, int limit) {
         return jdbc.sql("""
                         select id, slug, title, kind, current_revision_no, updated_at from wiki_documents
@@ -40,9 +65,20 @@ public class WikiQueryRepository {
                 .param("kind", kind == null ? null : kind.name())
                 .param("cursor", cursor)
                 .param("limit", limit)
-                .query((rs, i) -> new WikiSummaryResponse(rs.getLong("id"), rs.getString("slug"),
-                        rs.getString("title"), WikiKind.valueOf(rs.getString("kind")),
-                        rs.getInt("current_revision_no"), rs.getTimestamp("updated_at").toInstant()))
+                .query(WikiQueryRepository::summary)
+                .list();
+    }
+
+    public List<WikiSummaryResponse> findBySourcePost(Long postId) {
+        return jdbc.sql("""
+                        select d.id, d.slug, d.title, d.kind, d.current_revision_no, d.updated_at
+                        from wiki_sources s join wiki_documents d on d.id = s.document_id
+                        join posts p on p.id = s.post_id
+                        where p.id = :postId and p.status = 'PUBLISHED'
+                        order by d.updated_at desc, d.id desc
+                        """)
+                .param("postId", postId)
+                .query(WikiQueryRepository::summary)
                 .list();
     }
 
@@ -56,9 +92,7 @@ public class WikiQueryRepository {
                         """)
                 .param("topic", topicId)
                 .param("limit", limit)
-                .query((rs, i) -> new WikiSummaryResponse(rs.getLong("id"), rs.getString("slug"),
-                        rs.getString("title"), WikiKind.valueOf(rs.getString("kind")),
-                        rs.getInt("current_revision_no"), rs.getTimestamp("updated_at").toInstant()))
+                .query(WikiQueryRepository::summary)
                 .list();
     }
 
@@ -127,6 +161,12 @@ public class WikiQueryRepository {
                 .param("doc", documentId)
                 .param("post", postId)
                 .update();
+    }
+
+    private static WikiSummaryResponse summary(ResultSet rs, int i) throws SQLException {
+        return new WikiSummaryResponse(rs.getLong("id"), rs.getString("slug"), rs.getString("title"),
+                WikiKind.valueOf(rs.getString("kind")), rs.getInt("current_revision_no"),
+                rs.getTimestamp("updated_at").toInstant());
     }
 
     private static RevisionResponse revision(ResultSet rs, int i) throws SQLException {

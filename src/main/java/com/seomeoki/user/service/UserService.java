@@ -2,6 +2,7 @@ package com.seomeoki.user.service;
 
 import com.seomeoki.auth.repository.SocialAccountRepository;
 import com.seomeoki.common.ApiException;
+import com.seomeoki.file.service.FileService;
 import com.seomeoki.follow.service.FollowService;
 import com.seomeoki.taxonomy.service.TaxonomyService;
 import com.seomeoki.user.dto.OnboardingRequest;
@@ -42,11 +43,13 @@ public class UserService {
     private final SocialAccountRepository socialAccountRepository;
     private final PostService postService;
     private final RecommendationRepository recommendationRepository;
+    private final FileService fileService;
 
     public UserService(UserRepository userRepository, TaxonomyService taxonomyService, FollowService followService,
             SocialAccountRepository socialAccountRepository, PostService postService,
-            RecommendationRepository recommendationRepository) {
+            RecommendationRepository recommendationRepository, FileService fileService) {
         this.recommendationRepository = recommendationRepository;
+        this.fileService = fileService;
         this.userRepository = userRepository;
         this.taxonomyService = taxonomyService;
         this.followService = followService;
@@ -88,7 +91,12 @@ public class UserService {
             user.changeBio(request.bio().isBlank() ? null : request.bio());
         }
         if (request.profileImageUrl() != null) {
-            user.changeProfileImageUrl(request.profileImageUrl().isBlank() ? null : request.profileImageUrl());
+            String url = request.profileImageUrl().isBlank() ? null : request.profileImageUrl();
+            // 지금 쓰는 사진을 그대로 보내는 경우는 다시 확인하지 않는다
+            if (url != null && !url.equals(user.getProfileImageUrl()) && !fileService.ownsUploadedImage(userId, url)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_IMAGE_URL", "업로드한 이미지만 넣을 수 있습니다");
+            }
+            user.changeProfileImageUrl(url);
         }
         if (request.topicIds() != null) {
             user.changeTopics(taxonomyService.activeTopics(request.topicIds()));
@@ -143,7 +151,7 @@ public class UserService {
     public boolean isAdmin(Long userId) {
         // 제한된 운영자는 운영자로 보지 않는다
         return userRepository.findById(userId)
-                .map(u -> u.getRole() == UserRole.ADMIN && u.getStatus() == UserStatus.ACTIVE).orElse(false);
+                .map(User::hasAdminAccess).orElse(false);
     }
 
     // 운영 계정 제한. 운영자는 제한할 수 없다

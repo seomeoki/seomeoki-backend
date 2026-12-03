@@ -309,7 +309,7 @@ class ReportIntegrationTest extends IntegrationTest {
     }
 
     private Long newUser(UserRole role) {
-        User user = User.newMember();
+        User user = onboardedMember();
         user.changeRole(role);
         return userRepository.save(user).getId();
     }
