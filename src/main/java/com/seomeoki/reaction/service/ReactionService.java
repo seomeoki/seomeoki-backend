@@ -29,8 +29,10 @@ public class ReactionService {
         PostRef post = postService.publishedRef(postId);
         if (reactionRepository.add(Kind.LIKE, userId, postId)) {
             postService.addLikeCount(postId, 1);
-            notificationService.notify(post.authorId(), NotificationType.LIKE, userId,
-                    NotificationTargetType.POST, postId);
+            if (post.agentId() == null) {
+                notificationService.notify(post.authorId(), NotificationType.LIKE, userId,
+                        NotificationTargetType.POST, postId);
+            }
         }
     }
 

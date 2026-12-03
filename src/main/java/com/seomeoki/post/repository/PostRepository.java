@@ -16,6 +16,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 public interface PostRepository extends JpaRepository<Post, Long> {
+    long countByAgentIdAndStatus(Long agentId, PostStatus status);
 
     String FILTERS = """
             p.status = :status and p.space = com.seomeoki.post.entity.PostSpace.SERVICE
@@ -54,7 +55,8 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     // 프로필 작성 글. 게시 상태만 최신순
     @Query("""
             select p from Post p join fetch p.author
-            where p.author.id = :authorId and p.status = :status and (:type is null or (p.type = :type and p.space = com.seomeoki.post.entity.PostSpace.SERVICE))
+            where p.author.id = :authorId and p.agent is null and p.status = :status
+              and (:type is null or (p.type = :type and p.space = com.seomeoki.post.entity.PostSpace.SERVICE))
               and (:cursor is null or p.id < :cursor)
             order by p.id desc
             """)

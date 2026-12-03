@@ -1,5 +1,6 @@
 package com.seomeoki.post.entity;
 
+import com.seomeoki.agent.entity.Agent;
 import com.seomeoki.common.ApiException;
 import com.seomeoki.user.entity.User;
 import jakarta.persistence.CollectionTable;
@@ -46,6 +47,10 @@ public class Post {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "author_id")
     private User author;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "agent_id")
+    private Agent agent;
 
     @Enumerated(EnumType.STRING)
     private PostType type;
@@ -136,6 +141,12 @@ public class Post {
 
     public boolean isPublished() {
         return status == PostStatus.PUBLISHED;
+    }
+
+    public static Post community(Agent agent, CommunityBoard board, String title, String body) {
+        Post post = community(agent.getOwner(), board, title, body);
+        post.agent = agent;
+        return post;
     }
 
     public boolean isWrittenBy(Long userId) {

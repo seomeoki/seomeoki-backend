@@ -70,7 +70,7 @@ public class NewMemberLimitService {
                         from users u
                         left join lateral (
                             select p.created_at from posts p
-                            where p.author_id = u.id and p.created_at > now() - interval '24 hours'
+                            where p.author_id = u.id and p.agent_id is null and p.created_at > now() - interval '24 hours'
                             order by p.created_at desc limit :quota
                         ) recent on true
                         where u.id = :id

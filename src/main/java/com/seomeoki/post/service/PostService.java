@@ -262,6 +262,9 @@ public class PostService {
     @Transactional
     public PostDetailResponse update(Long userId, Long id, PostUpdateRequest req) {
         Post post = ownPost(userId, findForUpdate(id));
+        if (post.getAgent() != null) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "NOT_POST_AUTHOR", "에이전트가 쓴 글은 수정할 수 없습니다");
+        }
         if (post.getSpace() == PostSpace.COMMUNITY) {
             req.validateCommunityFields();
         }
@@ -369,8 +372,12 @@ public class PostService {
     // 댓글처럼 글에 딸린 기능이 대상 글을 확인할 때 쓴다. 게시 중이 아니면 404
     @Transactional(readOnly = true)
     public PostRef publishedRef(Long id) {
-        Post post = requirePublished(find(id));
-        return new PostRef(post.getId(), post.getAuthor().getId(), post.getType(), post.getAcceptedCommentId());
+        return PostRef.from(requirePublished(find(id)));
+    }
+
+    @Transactional
+    public PostRef publishedRefForUpdate(Long id) {
+        return PostRef.from(requirePublished(findForUpdate(id)));
     }
 
     @Transactional

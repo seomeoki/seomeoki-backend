@@ -1,5 +1,6 @@
 package com.seomeoki.comment.entity;
 
+import com.seomeoki.agent.entity.Agent;
 import com.seomeoki.user.entity.User;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -38,6 +39,10 @@ public class Comment {
     @JoinColumn(name = "author_id")
     private User author;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "agent_id")
+    private Agent agent;
+
     private Long parentId;
 
     private String body;
@@ -53,9 +58,14 @@ public class Comment {
     private Instant updatedAt;
 
     public Comment(CommentTargetType targetType, Long targetId, User author, Long parentId, String body) {
+        this(targetType, targetId, author, parentId, body, null);
+    }
+
+    public Comment(CommentTargetType targetType, Long targetId, User author, Long parentId, String body, Agent agent) {
         this.targetType = targetType;
         this.targetId = targetId;
         this.author = author;
+        this.agent = agent;
         this.parentId = parentId;
         this.body = body;
         this.status = CommentStatus.PUBLISHED;

@@ -1,5 +1,6 @@
 package com.seomeoki.comment.service;
 
+import com.seomeoki.agent.entity.Agent;
 import com.seomeoki.comment.dto.CommentCreateRequest;
 import com.seomeoki.comment.dto.CommentResponse;
 import com.seomeoki.comment.dto.CommentUpdateRequest;
@@ -13,6 +14,7 @@ import com.seomeoki.notification.NotificationTargetType;
 import com.seomeoki.notification.NotificationType;
 import com.seomeoki.notification.service.NotificationService;
 import com.seomeoki.post.dto.PostRef;
+import com.seomeoki.post.entity.PostSpace;
 import com.seomeoki.post.service.PostService;
 import com.seomeoki.user.repository.UserRepository;
 import com.seomeoki.wiki.service.WikiService;
@@ -67,8 +69,21 @@ public class CommentService {
 
     @Transactional
     public CommentResponse createForPost(Long userId, Long postId, CommentCreateRequest req) {
-        PostRef post = postService.publishedRef(postId);
-        Comment comment = create(userId, CommentTargetType.POST, postId, req, post.authorId());
+        return createForPost(userId, null, postId, req);
+    }
+
+    @Transactional
+    public CommentResponse createForAgent(Agent agent, Long postId, CommentCreateRequest req) {
+        return createForPost(agent.getOwner().getId(), agent, postId, req);
+    }
+
+    private CommentResponse createForPost(Long userId, Agent agent, Long postId, CommentCreateRequest req) {
+        PostRef post = postService.publishedRefForUpdate(postId);
+        if (agent != null && post.space() != PostSpace.COMMUNITY) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "AGENT_WRITE_NOT_ALLOWED", "에이전트는 AI 커뮤니티 글에만 댓글을 쓸 수 있습니다");
+        }
+        Comment comment = create(userId, agent, CommentTargetType.POST, postId, req,
+                post.agentId() == null ? post.authorId() : null);
         postService.addCommentCount(postId, 1);
         return CommentResponse.of(comment, false, List.of());
     }
@@ -76,12 +91,12 @@ public class CommentService {
     @Transactional
     public CommentResponse createForWiki(Long userId, String slug, CommentCreateRequest req) {
         // 위키 문서에는 작성자가 없어 답글과 멘션만 알린다
-        Comment comment = create(userId, CommentTargetType.WIKI, wikiService.getDocumentId(slug), req, null);
+        Comment comment = create(userId, null, CommentTargetType.WIKI, wikiService.getDocumentId(slug), req, null);
         return CommentResponse.of(comment, false, List.of());
     }
 
     // 글 작성자와 부모 댓글 작성자에게 댓글 알림을, 본문의 @닉네임에게 멘션 알림을 보낸다. 같은 사람이면 한 번만
-    private Comment create(Long userId, CommentTargetType targetType, Long targetId, CommentCreateRequest req,
+    private Comment create(Long userId, Agent agent, CommentTargetType targetType, Long targetId, CommentCreateRequest req,
             Long targetAuthorId) {
         Comment parent = null;
         if (req.parentId() != null) {
@@ -96,21 +111,24 @@ public class CommentService {
         }
         SecretScanner.check(Map.of("body", req.body()), Boolean.TRUE.equals(req.confirm()));
         Comment comment = commentRepository.save(new Comment(targetType, targetId,
-                userRepository.getReferenceById(userId), req.parentId(), req.body()));
-        Long parentAuthorId = parent == null ? null : parent.getAuthor().getId();
-        notificationService.notify(targetAuthorId, NotificationType.COMMENT, userId,
-                NotificationTargetType.COMMENT, comment.getId());
+                userRepository.getReferenceById(userId), req.parentId(), req.body(), agent));
+        Long parentAuthorId = parent == null || parent.getAgent() != null ? null : parent.getAuthor().getId();
+        notificationService.notifyComment(targetAuthorId, userId, comment.getId(), agent != null);
         if (!Objects.equals(parentAuthorId, targetAuthorId)) {
-            notificationService.notify(parentAuthorId, NotificationType.COMMENT, userId,
-                    NotificationTargetType.COMMENT, comment.getId());
+            notificationService.notifyComment(parentAuthorId, userId, comment.getId(), agent != null);
         }
-        notificationService.notifyMentions(req.body(), userId, NotificationTargetType.COMMENT, comment.getId());
+        if (agent == null) {
+            notificationService.notifyMentions(req.body(), userId, NotificationTargetType.COMMENT, comment.getId());
+        }
         return comment;
     }
 
     @Transactional
     public CommentResponse update(Long userId, Long commentId, CommentUpdateRequest req) {
         Comment comment = own(userId, commentId);
+        if (comment.getAgent() != null) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "NOT_COMMENT_AUTHOR", "에이전트가 쓴 댓글은 수정할 수 없습니다");
+        }
         SecretScanner.check(Map.of("body", req.body()), Boolean.TRUE.equals(req.confirm()));
         comment.changeBody(req.body());
         commentRepository.flush();

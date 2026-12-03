@@ -32,10 +32,11 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
                 n.targetType, n.targetId, n.message, n.readAt, n.createdAt,
                 case when n.targetType = com.seomeoki.notification.NotificationTargetType.POST then n.targetId
                      when c.targetType = com.seomeoki.comment.entity.CommentTargetType.POST then c.targetId end,
-                d.slug)
+                d.slug, a)
             from Notification n
             left join User u on u.id = n.actorId
             left join Comment c on n.targetType = com.seomeoki.notification.NotificationTargetType.COMMENT and c.id = n.targetId
+            left join Agent a on n.type = com.seomeoki.notification.NotificationType.COMMENT and c.agent.id = a.id
             left join WikiDocument d on (n.targetType = com.seomeoki.notification.NotificationTargetType.WIKI and d.id = n.targetId)
                 or (c.targetType = com.seomeoki.comment.entity.CommentTargetType.WIKI and d.id = c.targetId)
             where n.recipientId = :recipientId and n.id < :cursor

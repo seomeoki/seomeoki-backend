@@ -45,6 +45,14 @@ public class NotificationService {
     }
 
     @Transactional
+    public void notifyComment(Long recipientId, Long ownerId, Long commentId, boolean writtenByAgent) {
+        if (recipientId != null && (writtenByAgent || !recipientId.equals(ownerId))) {
+            notificationRepository.upsert(recipientId, NotificationType.COMMENT.name(), ownerId,
+                    NotificationTargetType.COMMENT.name(), commentId, null);
+        }
+    }
+
+    @Transactional
     public void notifyMentions(String body, Long actorId, NotificationTargetType targetType, Long targetId) {
         Set<String> nicknames = extractMentions(body);
         if (nicknames.isEmpty()) {
