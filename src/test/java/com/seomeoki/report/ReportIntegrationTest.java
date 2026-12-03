@@ -92,6 +92,24 @@ class ReportIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void otherReportNeedsDetailBeforeItCanBeSaved() throws Exception {
+        Long author = newUser(UserRole.MEMBER);
+        Long reporter = newUser(UserRole.MEMBER);
+        Long postId = newPost(author);
+        String request = "{\"targetType\":\"POST\",\"targetId\":%d,\"reason\":\"OTHER\"%s}";
+        for (String detail : List.of("", ",\"detail\":null", ",\"detail\":\"\"", ",\"detail\":\"  \\t\"")) {
+            mvc.perform(post("/api/v1/reports").with(login(reporter)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                            .content(request.formatted(postId, detail)))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                    .andExpect(jsonPath("$.fieldErrors[0].field").value("detail"));
+        }
+        report(reporter, "POST", postId, "OTHER").andExpect(status().isCreated());
+        mvc.perform(post("/api/v1/reports").with(login(reporter)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetType\":\"USER\",\"targetId\":" + author + ",\"reason\":\"AD\"}"))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
     void hideClosesAllPendingReportsAndNotifiesAuthorWithReason() throws Exception {
         Long author = newUser(UserRole.MEMBER);
         Long admin = newUser(UserRole.ADMIN);
