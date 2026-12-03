@@ -3,6 +3,7 @@ package com.seomeoki;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.seomeoki.auth.service.SocialLoginService;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -13,9 +14,11 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -30,6 +33,12 @@ class SwaggerBrowserIntegrationTest {
 
     @LocalServerPort
     int port;
+
+    @Autowired
+    SocialLoginService socialLogin;
+
+    @Autowired
+    JdbcClient jdbc;
 
     private static HttpServer provider;
     private static volatile String callback;
@@ -89,10 +98,20 @@ class SwaggerBrowserIntegrationTest {
         runBrowser("community_boards");
     }
 
+    @Test
+    void manageAgentAndKeyThroughSwagger() throws Exception {
+        runBrowser("agent_management");
+    }
+
     private void runBrowser(String scenario) throws Exception {
         String origin = "http://127.0.0.1:" + port;
         callback = origin + "/api/v1/auth/oauth2/code/naver";
         providerUser = UUID.randomUUID().toString();
+        if ("agent_management".equals(scenario)) {
+            Long owner = socialLogin.findOrCreateUser("naver", providerUser);
+            jdbc.sql("update users set created_at = now() - interval '8 days' where id = :id")
+                    .param("id", owner).update();
+        }
         Process browser = new ProcessBuilder(System.getenv("SEOMEOKI_SWAGGER_PYTHON"), "src/test/browser/swagger.py",
                 origin, scenario).inheritIO().start();
         try {
