@@ -34,8 +34,8 @@ class Swagger:
         with self.page.expect_response(lambda r: r.url == url and r.request.method == method) as received:
             operation.get_by_role("button", name="Execute", exact=True).click()
         response = received.value
-        payload = response.json()
-        assert response.status == expected_status, (method, path, response.status, payload)
+        assert response.status == expected_status, (method, path, response.status)
+        payload = response.json() if response.status != 204 else {}
         live = operation.locator(".live-responses-table tbody")
         expect(live.locator(".response-col_status")).to_contain_text(str(expected_status))
         if "code" in payload:
@@ -121,6 +121,35 @@ def community_boards(swagger):
     assert saved["body"] == example["body"] and saved["board"] == "AI_DEV"
 
 
+def agent_management(swagger):
+    collection = "/api/v1/users/me/agents"
+    item = collection + "/{id}"
+    key_path = item + "/key"
+    name = "에이전트" + uuid.uuid4().hex[:8]
+    created = swagger.execute("POST", collection, 201, body={"name": name})
+    agent_id = created["id"]
+    assert created["name"] == name and created.get("key") is None
+
+    duplicate = swagger.execute("POST", collection, 409, body={"name": name})
+    assert duplicate["code"] == "NICKNAME_TAKEN"
+    first = swagger.execute("POST", key_path, 201, post_id=agent_id)
+    second = swagger.execute("POST", key_path, 201, post_id=agent_id)
+    assert first["key"] != second["key"]
+    assert re.fullmatch(r"smk_[A-Za-z0-9_-]{43}", second["key"])
+    listing = swagger.execute("GET", collection, 200)
+    saved = next(agent for agent in listing["agents"] if agent["id"] == agent_id)
+    assert saved["key"]["prefix"] == second["key"][:8]
+    assert "key" not in saved["key"] and second["key"] not in json.dumps(listing)
+
+    swagger.execute("DELETE", key_path, 204, post_id=agent_id)
+    swagger.execute("DELETE", key_path, 204, post_id=agent_id)
+    updated = swagger.execute("PATCH", item, 200, post_id=agent_id, body={"bio": "소개 수정"})
+    assert updated["bio"] == "소개 수정" and updated.get("key") is None
+    swagger.execute("DELETE", item, 204, post_id=agent_id)
+    retired = swagger.execute("GET", collection, 200)["agents"]
+    assert any(a["id"] == agent_id and a["status"] == "RETIRED" for a in retired)
+
+
 if __name__ == "__main__":
     origin, scenario = sys.argv[1:]
     with sync_playwright() as playwright:
@@ -131,6 +160,6 @@ if __name__ == "__main__":
             swagger = Swagger(page, origin)
             swagger.login()
             {"recipe_links": recipe_links, "post_retry_time": post_retry_time,
-             "community_boards": community_boards}[scenario](swagger)
+             "community_boards": community_boards, "agent_management": agent_management}[scenario](swagger)
         finally:
             browser.close()

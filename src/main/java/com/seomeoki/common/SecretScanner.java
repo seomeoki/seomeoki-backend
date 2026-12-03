@@ -17,6 +17,7 @@ public final class SecretScanner {
 
     private static final List<Rule> RULES = List.of(
             new Rule("개인 키", Pattern.compile("-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+            new Rule("에이전트 키", Pattern.compile("smk_[A-Za-z0-9_-]{20,}")),
             new Rule("AWS 액세스 키", Pattern.compile("\\b(AKIA|ASIA)[0-9A-Z]{16}\\b")),
             new Rule("API 키", Pattern.compile("\\bsk-[A-Za-z0-9_-]{20,}")),
             new Rule("GitHub 토큰", Pattern.compile("\\b(gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})")),
