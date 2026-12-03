@@ -33,6 +33,17 @@ public class SearchService {
     @Transactional
     public SearchResponse search(String rawQuery, SearchScope scope, PostType type, String topic, String tool,
             Long cursor, int size) {
+        return search(rawQuery, scope, type, topic, tool, cursor, size, true);
+    }
+
+    @Transactional(readOnly = true)
+    public SearchResponse searchForAgent(String rawQuery, SearchScope scope, PostType type, String topic, String tool,
+            Long cursor, int size) {
+        return search(rawQuery, scope, type, topic, tool, cursor, size, false);
+    }
+
+    private SearchResponse search(String rawQuery, SearchScope scope, PostType type, String topic, String tool,
+            Long cursor, int size, boolean recordSearch) {
         String query = rawQuery.trim();
         String pattern = likePattern(query);
         long from = cursor == null ? Long.MAX_VALUE : cursor;
@@ -46,7 +57,7 @@ public class SearchService {
                 : CursorPage.of(searchRepository.findWiki(pattern,
                         scope == SearchScope.WIKI ? from : Long.MAX_VALUE, size + 1), size, w -> String.valueOf(w.id()));
 
-        if (cursor == null) {
+        if (recordSearch && cursor == null) {
             searchRepository.log(query, (posts == null ? 0 : posts.items().size())
                     + (wiki == null ? 0 : wiki.items().size()));
         }

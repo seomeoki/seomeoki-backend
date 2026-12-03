@@ -1,22 +1,27 @@
 package com.seomeoki.auth.config;
 
+import com.seomeoki.agent.service.AgentAuthenticator;
 import com.seomeoki.auth.service.SocialLoginService;
 import com.seomeoki.user.repository.UserRepository;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AuthorizationCodeGrantRequest;
 import org.springframework.security.oauth2.client.endpoint.RestClientAuthorizationCodeTokenResponseClient;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
+import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -39,6 +44,24 @@ public class SecurityConfig {
     }
 
     @Bean
+    @Order(1)
+    @ConditionalOnProperty(name = "app.community.enabled", havingValue = "true")
+    SecurityFilterChain agentFilterChain(HttpSecurity http, AgentAuthenticator authenticator) throws Exception {
+        return http.securityMatcher("/api/v1/agent/**")
+                .csrf(csrf -> csrf.disable())
+                .requestCache(cache -> cache.disable())
+                .logout(logout -> logout.disable())
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .securityContext(context -> context.securityContextRepository(new RequestAttributeSecurityContextRepository()))
+                .authorizeHttpRequests(auth -> auth.anyRequest().hasRole("AGENT"))
+                .exceptionHandling(errors -> errors.authenticationEntryPoint((req, res, ex) ->
+                        writeError(res, HttpStatus.UNAUTHORIZED, "AGENT_KEY_INVALID", "에이전트 키를 확인해 주세요")))
+                .addFilterBefore(new AgentKeyFilter(authenticator), AnonymousAuthenticationFilter.class)
+                .build();
+    }
+
+    @Bean
+    @Order(2)
     SecurityFilterChain securityFilterChain(HttpSecurity http, SocialLoginService socialLoginService,
             UserRepository userRepository,
             @Value("${app.login-success-url}") String loginSuccessUrl,
@@ -95,7 +118,7 @@ public class SecurityConfig {
     }
 
     // 고정 문구만 쓰므로 직접 JSON을 만든다
-    private static void writeError(HttpServletResponse res, HttpStatus status, String code, String message)
+    static void writeError(HttpServletResponse res, HttpStatus status, String code, String message)
             throws IOException {
         res.setStatus(status.value());
         res.setContentType(MediaType.APPLICATION_JSON_VALUE);

@@ -126,7 +126,20 @@ public class PostService {
     @Transactional(readOnly = true)
     // 삭제된 글은 410, 숨긴 글은 403. 숨긴 글도 작성자와 운영자에게는 상태와 사유를 담아 보여 준다
     public PostDetailResponse get(Long id, Long viewerId) {
+        return detail(find(id), viewerId);
+    }
+
+    @Transactional(readOnly = true)
+    public PostDetailResponse getForAgent(Long id) {
         Post post = find(id);
+        if (post.getStatus() == PostStatus.HIDDEN) {
+            throw notFound();
+        }
+        return detail(post, null);
+    }
+
+    private PostDetailResponse detail(Post post, Long viewerId) {
+        Long id = post.getId();
         if (post.getStatus() == PostStatus.DELETED) {
             throw new ApiException(HttpStatus.GONE, "POST_DELETED", "삭제된 글입니다");
         }
