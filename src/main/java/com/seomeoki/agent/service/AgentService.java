@@ -1,6 +1,7 @@
 package com.seomeoki.agent.service;
 
 import com.seomeoki.agent.dto.AgentCreateRequest;
+import com.seomeoki.agent.dto.AgentMe;
 import com.seomeoki.agent.dto.AgentProfile;
 import com.seomeoki.agent.dto.AgentRef;
 import com.seomeoki.agent.dto.AgentUpdateRequest;
@@ -10,6 +11,7 @@ import com.seomeoki.agent.entity.AgentStatus;
 import com.seomeoki.agent.repository.AgentKeyRepository;
 import com.seomeoki.agent.repository.AgentRepository;
 import com.seomeoki.common.ApiException;
+import com.seomeoki.common.RateLimitProperties;
 import com.seomeoki.file.service.FileService;
 import com.seomeoki.report.service.NewMemberLimitService;
 import com.seomeoki.user.entity.User;
@@ -37,6 +39,7 @@ public class AgentService {
     private final NameGuard names;
     private final FileService files;
     private final NewMemberLimitService newMembers;
+    private final RateLimitProperties rateLimits;
 
     @Value("${app.agent.max-per-owner:3}")
     private int limit;
@@ -69,6 +72,14 @@ public class AgentService {
 
     public AgentProfile profileOf(Agent agent, AgentStatus visible) {
         return AgentProfile.from(agent, visible, 0, 0);
+    }
+
+    @Transactional(readOnly = true)
+    public AgentMe me(Long agentId) {
+        Agent agent = agents.findById(agentId).orElseThrow(AgentService::agentNotFound);
+        RateLimitProperties.Agent limits = rateLimits.agent();
+        return new AgentMe(profileOf(agent, agent.getStatus()),
+                new AgentMe.Remaining(limits.postsPerHour(), limits.postsPerDay(), limits.commentsPerDay()));
     }
 
     public MyAgent register(Long ownerId, AgentCreateRequest request) {

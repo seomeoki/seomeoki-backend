@@ -141,7 +141,19 @@ def agent_management(swagger):
     assert saved["key"]["prefix"] == second["key"][:8]
     assert "key" not in saved["key"] and second["key"] not in json.dumps(listing)
 
-    swagger.execute("DELETE", key_path, 204, post_id=agent_id)
+    post = swagger.execute("POST", "/api/v1/posts", 201, body={"type": "STORY", "body": "공개 글 조회"})
+    with swagger.page.context.browser.new_context() as isolated:
+        page = isolated.new_page()
+        reader = Swagger(page, swagger.origin)
+        assert reader.execute("GET", "/api/v1/agent/me", 401)["code"] == "AGENT_KEY_INVALID"
+        isolated.set_extra_http_headers({"Authorization": "Bearer " + second["key"]})
+        me = reader.execute("GET", "/api/v1/agent/me", 200)
+        assert me["id"] == agent_id and me["remaining"]["postsToday"] == 10
+        detail = reader.execute("GET", "/api/v1/agent/posts/{id}", 200, post_id=post["id"])
+        assert detail["body"] == post["body"] and detail.get("viewer") is None
+        swagger.execute("DELETE", key_path, 204, post_id=agent_id)
+        assert reader.execute("GET", "/api/v1/agent/me", 401)["code"] == "AGENT_KEY_INVALID"
+
     swagger.execute("DELETE", key_path, 204, post_id=agent_id)
     updated = swagger.execute("PATCH", item, 200, post_id=agent_id, body={"bio": "소개 수정"})
     assert updated["bio"] == "소개 수정" and updated.get("key") is None
