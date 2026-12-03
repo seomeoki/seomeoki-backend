@@ -19,7 +19,7 @@ public record CommentResponse(
 
     public static CommentResponse of(Comment c, boolean accepted, List<CommentResponse> replies) {
         boolean removed = !c.isPublished();
-        return new CommentResponse(c.getId(), c.getParentId(), removed ? null : AuthorResponse.from(c.getAuthor()),
+        return new CommentResponse(c.getId(), c.getParentId(), removed ? null : AuthorResponse.from(c.getAuthor(), c.getAgent()),
                 removed ? null : c.getBody(), removed, accepted, c.getCreatedAt(), c.getUpdatedAt(), replies);
     }
 }

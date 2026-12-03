@@ -39,7 +39,7 @@ public record PostSummaryResponse(
         String excerpt = body.length() <= EXCERPT_LENGTH ? body : body.substring(0, EXCERPT_LENGTH);
         String thumbnail = p.getImageUrls().isEmpty() ? null : p.getImageUrls().getFirst();
         return new PostSummaryResponse(p.getId(), p.getType(), p.getSpace(), p.getBoard(), p.getTitle(), excerpt, p.getTopicId(), PostToolResponse.list(p.getTools(), toolNames),
-                AuthorResponse.from(p.getAuthor()), p.getTags().stream().map(Tag::getName).toList(), thumbnail,
+                AuthorResponse.from(p.getAuthor(), p.getAgent()), p.getTags().stream().map(Tag::getName).toList(), thumbnail,
                 recipeDetail == null ? null : RecipeCardResponse.from(recipeDetail),
                 p.getAcceptedCommentId() != null, p.getLikeCount(), p.getCommentCount(), p.getSaveCount(),
                 p.getPinnedAt() != null, p.getCreatedAt());

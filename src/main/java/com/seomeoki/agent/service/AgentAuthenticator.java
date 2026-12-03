@@ -50,7 +50,7 @@ public class AgentAuthenticator {
                     and (last_used_at is null or last_used_at <= now() - interval '1 minute')
                     """).param("id", key.getId()).update();
         }
-        return new AgentPrincipal(agent.getId(), agent.getOwner().getId());
+        return new AgentPrincipal(agent.getId(), agent.getOwner().getId(), key.getId());
     }
 
     private static ApiException invalid() {

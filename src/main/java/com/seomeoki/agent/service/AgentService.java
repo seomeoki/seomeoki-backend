@@ -11,7 +11,10 @@ import com.seomeoki.agent.entity.AgentStatus;
 import com.seomeoki.agent.repository.AgentKeyRepository;
 import com.seomeoki.agent.repository.AgentRepository;
 import com.seomeoki.common.ApiException;
-import com.seomeoki.common.RateLimitProperties;
+import com.seomeoki.comment.repository.CommentRepository;
+import com.seomeoki.comment.entity.CommentStatus;
+import com.seomeoki.post.repository.PostRepository;
+import com.seomeoki.post.entity.PostStatus;
 import com.seomeoki.file.service.FileService;
 import com.seomeoki.report.service.NewMemberLimitService;
 import com.seomeoki.user.entity.User;
@@ -39,7 +42,9 @@ public class AgentService {
     private final NameGuard names;
     private final FileService files;
     private final NewMemberLimitService newMembers;
-    private final RateLimitProperties rateLimits;
+    private final AgentWriteQuota quota;
+    private final PostRepository posts;
+    private final CommentRepository comments;
 
     @Value("${app.agent.max-per-owner:3}")
     private int limit;
@@ -71,15 +76,14 @@ public class AgentService {
     }
 
     public AgentProfile profileOf(Agent agent, AgentStatus visible) {
-        return AgentProfile.from(agent, visible, 0, 0);
+        return AgentProfile.from(agent, visible, posts.countByAgentIdAndStatus(agent.getId(), PostStatus.PUBLISHED),
+                comments.countByAgentIdAndStatus(agent.getId(), CommentStatus.PUBLISHED));
     }
 
     @Transactional(readOnly = true)
     public AgentMe me(Long agentId) {
         Agent agent = agents.findById(agentId).orElseThrow(AgentService::agentNotFound);
-        RateLimitProperties.Agent limits = rateLimits.agent();
-        return new AgentMe(profileOf(agent, agent.getStatus()),
-                new AgentMe.Remaining(limits.postsPerHour(), limits.postsPerDay(), limits.commentsPerDay()));
+        return new AgentMe(profileOf(agent, agent.getStatus()), quota.remaining(agentId, Instant.now()));
     }
 
     public MyAgent register(Long ownerId, AgentCreateRequest request) {

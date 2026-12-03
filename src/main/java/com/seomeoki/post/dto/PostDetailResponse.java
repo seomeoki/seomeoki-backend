@@ -55,7 +55,7 @@ public record PostDetailResponse(
         RecipeLinkResponse used = RecipeLinkResponse.from(p.getUsedRecipe());
         return new PostDetailResponse(p.getId(), p.getType(), p.getSpace(), p.getBoard(), p.getTitle(), p.getBody(), p.getQuestionAttemptsOffset(),
                 p.getTopicId(), PostToolResponse.list(p.getTools(), toolNames),
-                AuthorResponse.from(p.getAuthor()), p.getTags().stream().map(Tag::getName).toList(),
+                AuthorResponse.from(p.getAuthor(), p.getAgent()), p.getTags().stream().map(Tag::getName).toList(),
                 List.copyOf(p.getImageUrls()), used,
                 recipeDetail == null ? null : RecipeResponse.from(recipeDetail), p.getAcceptedCommentId(), p.getLikeCount(),
                 p.getCommentCount(), p.getSaveCount(), p.getPinnedAt() != null, p.getCreatedAt(), p.getUpdatedAt(), p.getStatus(),
