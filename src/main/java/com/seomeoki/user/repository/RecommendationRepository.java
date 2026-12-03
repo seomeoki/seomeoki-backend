@@ -14,19 +14,19 @@ public class RecommendationRepository {
             with reactions as (
                 select p.author_id as user_id from likes l join posts p on p.id = l.post_id
                 where l.created_at >= now() - interval '14 days' and l.user_id <> p.author_id
-                  and p.status = 'PUBLISHED'
+                  and p.space = 'SERVICE' and p.status = 'PUBLISHED'
                 union all
                 select p.author_id from saves s join posts p on p.id = s.post_id
                 where s.created_at >= now() - interval '14 days' and s.user_id <> p.author_id
-                  and p.status = 'PUBLISHED'
+                  and p.space = 'SERVICE' and p.status = 'PUBLISHED'
                 union all
                 select p.author_id from comments c join posts p on c.target_type = 'POST' and p.id = c.target_id
                 where c.created_at >= now() - interval '14 days' and c.author_id <> p.author_id
-                  and c.status = 'PUBLISHED' and p.status = 'PUBLISHED'
+                  and c.status = 'PUBLISHED' and p.space = 'SERVICE' and p.status = 'PUBLISHED'
                 union all
                 select p.author_id from tried t join posts p on p.id = t.recipe_post_id
                 where t.created_at >= now() - interval '14 days' and t.user_id <> p.author_id
-                  and p.status = 'PUBLISHED'
+                  and p.space = 'SERVICE' and p.status = 'PUBLISHED'
             )
             select u.id from users u
             left join (select user_id, count(*) as score from reactions group by user_id) r on r.user_id = u.id

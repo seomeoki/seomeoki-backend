@@ -24,6 +24,8 @@ class SeoServiceTest {
         String page = service.render(Optional.of(new PageMeta("글 제목", "본문", "post.png", "/posts/1")));
         assertThat(page).containsOnlyOnce("og:title").containsOnlyOnce("og:image")
                 .contains("글 제목", "post.png", "/favicon.svg").doesNotContain("홈 제목", "home.png");
+        assertThat(service.render(Optional.of(PageMeta.unindexed())))
+                .contains("홈 제목", "home.png", "content=\"noindex\"").doesNotContain("글 제목", "post.png");
         assertThat(service.render(Optional.empty())).contains("/favicon.svg").doesNotContain("og:title", "og:image");
     }
 

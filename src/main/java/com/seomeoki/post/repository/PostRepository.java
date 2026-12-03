@@ -1,5 +1,6 @@
 package com.seomeoki.post.repository;
 
+import com.seomeoki.post.entity.CommunityBoard;
 import com.seomeoki.post.entity.Post;
 import com.seomeoki.post.entity.PostStatus;
 import com.seomeoki.post.entity.PostType;
@@ -17,7 +18,7 @@ import org.springframework.data.jpa.repository.Query;
 public interface PostRepository extends JpaRepository<Post, Long> {
 
     String FILTERS = """
-            p.status = :status
+            p.status = :status and p.space = com.seomeoki.post.entity.PostSpace.SERVICE
               and (:type is null or p.type = :type)
               and (:topicId is null or p.topicId = :topicId)
               and (:toolId is null or :toolId in (select t.toolId from Post p2 join p2.tools t where p2.id = p.id))
@@ -47,13 +48,13 @@ public interface PostRepository extends JpaRepository<Post, Long> {
             boolean following, boolean excludePinned, Collection<Long> authorIds, Integer cursorScore, Long cursorId, Limit limit);
 
     // 필터 없는 전체 피드 첫 쪽 맨 위에 올리는 고정 글. 최근에 고정한 글부터
-    @Query("select p from Post p join fetch p.author where p.status = :status and p.pinnedAt is not null order by p.pinnedAt desc")
+    @Query("select p from Post p join fetch p.author where p.status = :status and p.space = com.seomeoki.post.entity.PostSpace.SERVICE and p.pinnedAt is not null order by p.pinnedAt desc")
     List<Post> findPinned(PostStatus status);
 
     // 프로필 작성 글. 게시 상태만 최신순
     @Query("""
             select p from Post p join fetch p.author
-            where p.author.id = :authorId and p.status = :status and (:type is null or p.type = :type)
+            where p.author.id = :authorId and p.status = :status and (:type is null or (p.type = :type and p.space = com.seomeoki.post.entity.PostSpace.SERVICE))
               and (:cursor is null or p.id < :cursor)
             order by p.id desc
             """)
@@ -62,6 +63,15 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     @Query("select p from Post p join fetch p.author where p.id in :ids and p.status = :status")
     List<Post> findAllWithAuthor(Collection<Long> ids, PostStatus status);
 
+    @Query("""
+            select p from Post p join fetch p.author
+            where p.space = com.seomeoki.post.entity.PostSpace.COMMUNITY and p.status = :status
+              and (:board is null or p.board = :board) and (:cursor is null or p.id < :cursor)
+            order by p.id desc
+            """)
+    List<Post> findCommunityPosts(PostStatus status, CommunityBoard board, Long cursor, Limit limit);
+
+    @Query("select count(p) from Post p where p.status = :status and p.space = com.seomeoki.post.entity.PostSpace.SERVICE and p.pinnedAt is not null")
     long countByStatusAndPinnedAtIsNotNull(PostStatus status);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

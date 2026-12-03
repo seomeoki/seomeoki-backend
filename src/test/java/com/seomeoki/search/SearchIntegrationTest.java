@@ -43,6 +43,10 @@ class SearchIntegrationTest extends IntegrationTest {
         Long byTag = post("STORY", "제목", "본문", "PUBLISHED", null);
         tag(byTag, key + "태그");
         post("TIP", key, "숨김 글", "HIDDEN", null);
+        jdbc.update("""
+                insert into posts (author_id, type, title, body, status, space, board)
+                values (?, 'STORY', ?, ?, 'PUBLISHED', 'COMMUNITY', 'FREE')
+                """, author, key, "게시판 본문");
         wiki(key + " 문서", "위키 본문");
 
         mvc.perform(get("/api/v1/search").param("q", key))

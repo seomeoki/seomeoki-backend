@@ -83,6 +83,11 @@ class SwaggerBrowserIntegrationTest {
         runBrowser("post_retry_time");
     }
 
+    @Test
+    void communityBoardsThroughSwagger() throws Exception {
+        runBrowser("community_boards");
+    }
+
     private void runBrowser(String scenario) throws Exception {
         String origin = "http://127.0.0.1:" + port;
         callback = origin + "/api/v1/auth/oauth2/code/naver";

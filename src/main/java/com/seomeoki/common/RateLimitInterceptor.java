@@ -35,7 +35,7 @@ public class RateLimitInterceptor implements HandlerInterceptor, WebMvcConfigure
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(this).addPathPatterns("/api/v1/posts", "/api/v1/posts/*/comments",
+        registry.addInterceptor(this).addPathPatterns("/api/v1/posts", "/api/v1/community/posts", "/api/v1/posts/*/comments",
                 "/api/v1/wiki/*/comments", "/api/v1/reports", "/api/v1/files/presign");
     }
 

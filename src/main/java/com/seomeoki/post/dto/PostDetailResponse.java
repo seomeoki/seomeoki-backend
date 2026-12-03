@@ -1,6 +1,8 @@
 package com.seomeoki.post.dto;
 
+import com.seomeoki.post.entity.CommunityBoard;
 import com.seomeoki.post.entity.Post;
+import com.seomeoki.post.entity.PostSpace;
 import com.seomeoki.post.entity.PostStatus;
 import com.seomeoki.post.entity.PostType;
 import com.seomeoki.post.entity.Tag;
@@ -15,6 +17,8 @@ import com.seomeoki.taxonomy.dto.TaxonomyItem;
 public record PostDetailResponse(
         Long id,
         PostType type,
+        PostSpace space,
+        CommunityBoard board,
         String title,
         String body,
         Integer questionAttemptsOffset,
@@ -42,14 +46,14 @@ public record PostDetailResponse(
     }
 
     public PostDetailResponse with(boolean authorNewMember, Viewer viewer) {
-        return new PostDetailResponse(id, type, title, body, questionAttemptsOffset, topicId, tools, author, tags, imageUrls, usedRecipe, recipe,
+        return new PostDetailResponse(id, type, space, board, title, body, questionAttemptsOffset, topicId, tools, author, tags, imageUrls, usedRecipe, recipe,
                 acceptedCommentId, likeCount, commentCount, saveCount, pinned, createdAt, updatedAt, status,
                 hiddenReason, authorNewMember, viewer);
     }
 
     public static PostDetailResponse from(Post p, RecipeDetail recipeDetail, Map<Long, TaxonomyItem> toolNames) {
         RecipeLinkResponse used = RecipeLinkResponse.from(p.getUsedRecipe());
-        return new PostDetailResponse(p.getId(), p.getType(), p.getTitle(), p.getBody(), p.getQuestionAttemptsOffset(),
+        return new PostDetailResponse(p.getId(), p.getType(), p.getSpace(), p.getBoard(), p.getTitle(), p.getBody(), p.getQuestionAttemptsOffset(),
                 p.getTopicId(), PostToolResponse.list(p.getTools(), toolNames),
                 AuthorResponse.from(p.getAuthor()), p.getTags().stream().map(Tag::getName).toList(),
                 List.copyOf(p.getImageUrls()), used,

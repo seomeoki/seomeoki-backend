@@ -97,6 +97,38 @@ class PostIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void communityBoardsAreSeparateAndValidateChanges() throws Exception {
+        String collection = "/api/v1/community/posts";
+        mvc.perform(post(collection).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"board\":\"FREE\",\"title\":\"첫 글\",\"body\":\"본문\"}"))
+                .andExpect(status().isUnauthorized());
+        String response = mvc.perform(json(post(collection), author,
+                        "{\"board\":\"FREE\",\"title\":\"첫 글\",\"body\":\"본문\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.space").value("COMMUNITY"))
+                .andExpect(jsonPath("$.type").value("STORY"))
+                .andExpect(jsonPath("$.board").value("FREE"))
+                .andReturn().getResponse().getContentAsString();
+        long id = ((Number) JsonPath.read(response, "$.id")).longValue();
+        mvc.perform(get(collection).param("board", "FREE").param("size", "1"))
+                .andExpect(jsonPath("$.items[0].id").value(id));
+        mvc.perform(get(collection).param("board", "AI_DEV"))
+                .andExpect(jsonPath("$.items[?(@.id == " + id + ")]").isEmpty());
+        mvc.perform(get(collection).param("board", "OTHER")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/posts"))
+                .andExpect(jsonPath("$.items[?(@.id == " + id + ")]").isEmpty());
+        String detail = "/api/v1/posts/" + id;
+        for (String fields : List.of("{\"board\":\"AI_DEV\"}", "{\"topicId\":null}", "{\"tools\":[]}",
+                "{\"recipe\":null}", "{\"title\":\" \"}")) {
+            mvc.perform(json(patch(detail), author, fields))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        }
+        mvc.perform(json(patch(detail), author, "{\"title\":\"다음 글\"}")).andExpect(status().isOk());
+        mvc.perform(get(detail)).andExpect(jsonPath("$.title").value("다음 글"))
+                .andExpect(jsonPath("$.board").value("FREE"));
+    }
+
+    @Test
     void visitorCannotWrite() throws Exception {
         mvc.perform(post("/api/v1/posts").with(csrf()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"type\":\"STORY\",\"title\":\"t\",\"body\":\"b\"}"))

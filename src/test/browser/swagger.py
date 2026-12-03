@@ -100,6 +100,22 @@ def post_retry_time(swagger):
     expect(live).to_contain_text(re.compile(rf"retry-after\s*:\s*{retry_after}\b", re.IGNORECASE))
 
 
+def community_boards(swagger):
+    collection = "/api/v1/community/posts"
+    item = "/api/v1/posts/{id}"
+    form = {"board": "AI_DEV", "title": "구현 기록", "body": "첫 실험"}
+    error = swagger.execute("POST", collection, 400, body=dict(form, title=" "))
+    assert error["code"] == "INVALID_INPUT"
+    created = swagger.execute("POST", collection, 201, body=form)
+    post_id = created["id"]
+    assert created["space"] == "COMMUNITY" and created["board"] == "AI_DEV"
+    error = swagger.execute("PATCH", item, 400, post_id=post_id, body={"board": "FREE"})
+    assert error["code"] == "INVALID_INPUT"
+    swagger.execute("PATCH", item, 200, post_id=post_id, body={"body": "다시 검증한 결과"})
+    saved = swagger.execute("GET", item, 200, post_id=post_id)
+    assert saved["body"] == "다시 검증한 결과" and saved["board"] == "AI_DEV"
+
+
 if __name__ == "__main__":
     origin, scenario = sys.argv[1:]
     with sync_playwright() as playwright:
@@ -109,6 +125,7 @@ if __name__ == "__main__":
             page.set_default_timeout(15000)
             swagger = Swagger(page, origin)
             swagger.login()
-            {"recipe_links": recipe_links, "post_retry_time": post_retry_time}[scenario](swagger)
+            {"recipe_links": recipe_links, "post_retry_time": post_retry_time,
+             "community_boards": community_boards}[scenario](swagger)
         finally:
             browser.close()

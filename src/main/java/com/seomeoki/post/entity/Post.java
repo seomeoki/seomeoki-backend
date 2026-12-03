@@ -50,6 +50,13 @@ public class Post {
     @Enumerated(EnumType.STRING)
     private PostType type;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private PostSpace space = PostSpace.SERVICE;
+
+    @Enumerated(EnumType.STRING)
+    private CommunityBoard board;
+
     private String title;
 
     private String body;
@@ -118,6 +125,13 @@ public class Post {
         this.topicId = topicId;
         this.usedRecipe = usedRecipe;
         this.status = PostStatus.PUBLISHED;
+    }
+
+    public static Post community(User author, CommunityBoard board, String title, String body) {
+        Post post = new Post(author, PostType.STORY, title, body, null, null, null);
+        post.space = PostSpace.COMMUNITY;
+        post.board = board;
+        return post;
     }
 
     public boolean isPublished() {

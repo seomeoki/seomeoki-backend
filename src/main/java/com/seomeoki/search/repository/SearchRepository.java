@@ -22,7 +22,7 @@ public class SearchRepository {
             int limit) {
         return jdbc.sql("""
                         select p.id from posts p
-                        where p.status = 'PUBLISHED' and p.id < :cursor
+                        where p.space = 'SERVICE' and p.status = 'PUBLISHED' and p.id < :cursor
                           and (cast(:type as varchar) is null or p.type = :type)
                           and (cast(:topic as varchar) is null
                                or p.topic_id = (select id from topics where slug = :topic))

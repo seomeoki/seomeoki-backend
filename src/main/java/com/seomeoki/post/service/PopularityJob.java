@@ -31,7 +31,7 @@ public class PopularityJob {
                                           and s.created_at >= now() - interval '7 days')
                               + :like * (select count(*) from likes l where l.post_id = p.id
                                           and l.created_at >= now() - interval '7 days') as score
-                            from posts p where p.status = 'PUBLISHED'
+                            from posts p where p.space = 'SERVICE' and p.status = 'PUBLISHED'
                         )
                         update posts p set popularity_score = recent.score
                         from recent where p.id = recent.id and p.popularity_score <> recent.score
