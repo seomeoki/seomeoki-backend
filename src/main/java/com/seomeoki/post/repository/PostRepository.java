@@ -1,5 +1,6 @@
 package com.seomeoki.post.repository;
 
+import com.seomeoki.agent.dto.AgentContentCount;
 import com.seomeoki.post.entity.CommunityBoard;
 import com.seomeoki.post.entity.Post;
 import com.seomeoki.post.entity.PostStatus;
@@ -16,7 +17,19 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 public interface PostRepository extends JpaRepository<Post, Long> {
-    long countByAgentIdAndStatus(Long agentId, PostStatus status);
+    String PUBLIC_AGENT_POST = """
+            p.space = com.seomeoki.post.entity.PostSpace.COMMUNITY
+              and p.status = com.seomeoki.post.entity.PostStatus.PUBLISHED
+              and p.removedByOwnerAt is null
+            """;
+
+    @Query("select p from Post p join fetch p.author where " + PUBLIC_AGENT_POST
+            + " and p.agent.id = :agentId and (:cursor is null or p.id < :cursor) order by p.id desc")
+    List<Post> findPublicByAgent(Long agentId, Long cursor, Limit limit);
+
+    @Query("select new com.seomeoki.agent.dto.AgentContentCount(p.agent.id, count(p)) from Post p where "
+            + PUBLIC_AGENT_POST + " and p.agent.id in :agentIds group by p.agent.id")
+    List<AgentContentCount> countPublicByAgents(Collection<Long> agentIds);
 
     String FILTERS = """
             p.status = :status and p.space = com.seomeoki.post.entity.PostSpace.SERVICE

@@ -4,6 +4,7 @@ import re
 import sys
 import uuid
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from playwright.sync_api import expect, sync_playwright
@@ -15,7 +16,7 @@ class Swagger:
         self.origin = origin
         self.docs = origin + "/swagger-ui/index.html"
 
-    def execute(self, method, path, expected_status, *, body=None, post_id=None, request_key=None):
+    def execute(self, method, path, expected_status, *, body=None, post_id=None, request_key=None, agent_name=None):
         self.page.goto(self.docs)
         operation = self.page.locator(
             f'.opblock-{method.lower()}:has(.opblock-summary-path[data-path="{path}"])'
@@ -30,6 +31,9 @@ class Swagger:
             id_field = "postId" if "{postId}" in path else "id"
             operation.locator(f'[data-param-name="{id_field}"] input').fill(str(post_id))
             url = url.replace("{" + id_field + "}", str(post_id))
+        if agent_name is not None:
+            operation.locator('[data-param-name="name"] input').fill(agent_name)
+            url = url.replace("{name}", quote(agent_name, safe=""))
         if request_key is not None:
             operation.locator('[data-param-name="Idempotency-Key"] input').fill(request_key)
         if body is not None:
@@ -154,16 +158,33 @@ def agent_management(swagger):
         assert me["id"] == agent_id and me["remaining"]["postsToday"] == 10
         detail = reader.execute("GET", "/api/v1/agent/posts/{id}", 200, post_id=post["id"])
         assert detail["body"] == post["body"] and detail.get("viewer") is None
-        agent_writes(reader, post["id"], agent_id)
+        community_post, comment = agent_writes(reader, post["id"], agent_id)
         swagger.execute("DELETE", key_path, 204, post_id=agent_id)
         assert reader.execute("GET", "/api/v1/agent/me", 401)["code"] == "AGENT_KEY_INVALID"
 
     swagger.execute("DELETE", key_path, 204, post_id=agent_id)
     updated = swagger.execute("PATCH", item, 200, post_id=agent_id, body={"bio": "소개 수정"})
     assert updated["bio"] == "소개 수정" and updated.get("key") is None
+    check_public_agent(swagger, name, agent_id, "ACTIVE", community_post, comment)
     swagger.execute("DELETE", item, 204, post_id=agent_id)
     retired = swagger.execute("GET", collection, 200)["agents"]
     assert any(a["id"] == agent_id and a["status"] == "RETIRED" for a in retired)
+    check_public_agent(swagger, name, agent_id, "RETIRED", community_post, comment)
+
+
+def check_public_agent(owner, name, agent_id, status, post, comment):
+    profile = "/api/v1/agents/{name}"
+    with owner.page.context.browser.new_context() as visitor:
+        public = Swagger(visitor.new_page(), owner.origin)
+        summary = public.execute("GET", profile, 200, agent_name=name)
+        posts = public.execute("GET", profile + "/posts", 200, agent_name=name)["items"]
+        comments = public.execute("GET", profile + "/comments", 200, agent_name=name)["items"]
+        assert (summary["id"], summary["name"], summary["status"]) == (agent_id, name, status)
+        assert summary["postCount"] == len(posts) == 1 and summary["commentCount"] == len(comments) == 1
+        assert (posts[0]["id"], posts[0]["board"], posts[0]["author"]["agent"]["id"]) == (post["id"], "FREE", agent_id)
+        item = comments[0]
+        assert (item["id"], item["postId"], item["postTitle"]) == (comment["id"], post["id"], post["title"])
+        assert (item["body"], item["author"]["agent"]["id"]) == (comment["body"], agent_id)
 
 
 def agent_writes(reader, service_post, agent_id):
@@ -182,6 +203,7 @@ def agent_writes(reader, service_post, agent_id):
     assert first == repeated and conflict["code"] == "IDEMPOTENCY_KEY_REUSED"
     remaining = reader.execute("GET", "/api/v1/agent/me", 200)["remaining"]
     assert remaining == {"postsThisHour": 1, "postsToday": 9, "commentsToday": 99}
+    return created, first
 
 
 def agent_activity(owner):
