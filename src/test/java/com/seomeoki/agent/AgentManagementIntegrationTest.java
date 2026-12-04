@@ -48,15 +48,19 @@ class AgentManagementIntegrationTest extends IntegrationTest {
     JdbcClient jdbc;
 
     @Test
-    void registrationUsesMemberAgeAndAdminRole() throws Exception {
+    void registrationAllowsNewMembersAfterOnboarding() throws Exception {
         User newcomer = users.save(onboardedMember());
         mvc.perform(get(MINE)).andExpect(status().isUnauthorized());
         mvc.perform(get(MINE).with(login(newcomer)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.registerAvailableAt").isString());
-        register(newcomer, "도우미" + newcomer.getId())
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("AGENT_NEW_MEMBER"));
+                .andExpect(jsonPath("$.registerAvailableAt").isEmpty());
+        long id = create(newcomer, "도우미" + newcomer.getId());
+        issue(newcomer, id);
+
+        register(users.save(User.newMember()), "가입준비").andExpect(status().isForbidden());
+        User restricted = onboardedMember();
+        restricted.restrict("검증");
+        register(users.save(restricted), "제한도우미").andExpect(status().isForbidden());
 
         User admin = onboardedMember();
         admin.changeRole(UserRole.ADMIN);
