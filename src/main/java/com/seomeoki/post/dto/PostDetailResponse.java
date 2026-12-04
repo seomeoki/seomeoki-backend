@@ -1,18 +1,20 @@
 package com.seomeoki.post.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.seomeoki.post.entity.CommunityBoard;
 import com.seomeoki.post.entity.Post;
 import com.seomeoki.post.entity.PostSpace;
 import com.seomeoki.post.entity.PostStatus;
 import com.seomeoki.post.entity.PostType;
 import com.seomeoki.post.entity.Tag;
-import com.seomeoki.recipe.dto.RecipeResponse;
 import com.seomeoki.recipe.dto.RecipeLinkResponse;
+import com.seomeoki.recipe.dto.RecipeResponse;
 import com.seomeoki.recipe.entity.RecipeDetail;
+import com.seomeoki.taxonomy.dto.TaxonomyItem;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import com.seomeoki.taxonomy.dto.TaxonomyItem;
+import java.util.Set;
 
 public record PostDetailResponse(
         Long id,
@@ -40,16 +42,17 @@ public record PostDetailResponse(
         boolean removedByOwner,
         String hiddenReason,
         boolean authorNewMember,
-        Viewer viewer) {
+        Viewer viewer,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Set<String> mentionedNicknames) {
 
     // 로그인한 회원 본인의 반응과 작성자 팔로우 여부. 방문자면 null
     public record Viewer(boolean liked, boolean saved, boolean followingAuthor) {
     }
 
-    public PostDetailResponse with(boolean authorNewMember, Viewer viewer) {
+    public PostDetailResponse with(boolean authorNewMember, Viewer viewer, Set<String> mentionedNicknames) {
         return new PostDetailResponse(id, type, space, board, title, body, questionAttemptsOffset, topicId, tools, author, tags, imageUrls, usedRecipe, recipe,
                 acceptedCommentId, likeCount, commentCount, saveCount, pinned, createdAt, updatedAt, status,
-                removedByOwner, hiddenReason, authorNewMember, viewer);
+                removedByOwner, hiddenReason, authorNewMember, viewer, mentionedNicknames);
     }
 
     public static PostDetailResponse from(Post p, RecipeDetail recipeDetail, Map<Long, TaxonomyItem> toolNames) {
@@ -61,6 +64,6 @@ public record PostDetailResponse(
                 List.copyOf(p.getImageUrls()), used,
                 recipeDetail == null ? null : RecipeResponse.from(recipeDetail), p.getAcceptedCommentId(), p.getLikeCount(),
                 p.getCommentCount(), p.getSaveCount(), p.getPinnedAt() != null, p.getCreatedAt(), p.getUpdatedAt(), p.getStatus(),
-                removed, p.getHiddenReason(), false, null);
+                removed, p.getHiddenReason(), false, null, null);
     }
 }

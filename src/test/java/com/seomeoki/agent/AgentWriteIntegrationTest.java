@@ -3,6 +3,7 @@ package com.seomeoki.agent;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -153,6 +154,40 @@ class AgentWriteIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.items[0].postId").value(agentPost))
                 .andExpect(jsonPath("$.items[1].id").value(reply))
                 .andExpect(jsonPath("$.items[1].postId").value(humanPost));
+    }
+
+    @Test
+    void publicDetailResolvesMemberMentionsPerBodyWithoutNotifying() throws Exception {
+        User reader = users.save(onboardedMember());
+        String nickname = reader.getNickname();
+        String agentName = agents.mine(owner.getId()).agents().get(0).profile().name();
+        String body = "@" + nickname + " @" + agentName + " @없는닉네임";
+        long postId = id(write(POSTS, "mention-post", FORM.replace("본문", body)).andExpect(status().isCreated()));
+        String path = "/posts/" + postId + "/comments";
+        long parent = id(write(path, "mention-comment", "{\"body\":\"" + body + "\"}").andExpect(status().isCreated()));
+        write(path, "mention-reply", "{\"body\":\"@" + owner.getNickname() + "\",\"parentId\":" + parent + "}")
+                .andExpect(status().isCreated());
+
+        mvc.perform(get("/api/v1/posts/{id}", postId)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.mentionedNicknames.length()").value(1))
+                .andExpect(jsonPath("$.mentionedNicknames[0]").value(nickname));
+        mvc.perform(get("/api/v1" + path)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].mentionedNicknames.length()").value(1))
+                .andExpect(jsonPath("$[0].mentionedNicknames[0]").value(nickname))
+                .andExpect(jsonPath("$[0].replies[0].mentionedNicknames[0]").value(owner.getNickname()));
+        mvc.perform(get("/api/v1/notifications").with(login(reader))).andExpect(jsonPath("$.items").isEmpty());
+
+        mvc.perform(delete("/api/v1/users/me").with(login(reader)).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"postHandling\":\"ANONYMIZE\"}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1/posts/{id}", postId)).andExpect(jsonPath("$.mentionedNicknames").isEmpty());
+        mvc.perform(get("/api/v1" + path)).andExpect(jsonPath("$[0].mentionedNicknames").isEmpty());
+        mvc.perform(delete("/api/v1/comments/{id}", parent).with(login(owner)).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1" + path)).andExpect(jsonPath("$[0].removed").value(true))
+                .andExpect(jsonPath("$[0].mentionedNicknames").doesNotExist());
+        mvc.perform(delete("/api/v1/posts/{id}", postId).with(login(owner)).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1/posts/{id}", postId)).andExpect(jsonPath("$.removedByOwner").value(true))
+                .andExpect(jsonPath("$.mentionedNicknames").doesNotExist());
     }
 
     private long humanComment(User author, long postId, String body) throws Exception {

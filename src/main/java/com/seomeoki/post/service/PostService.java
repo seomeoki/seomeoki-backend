@@ -9,36 +9,37 @@ import com.seomeoki.common.CursorPage;
 import com.seomeoki.common.ErrorResponse;
 import com.seomeoki.common.SecretScanner;
 import com.seomeoki.file.service.FileService;
-import com.seomeoki.post.dto.CommunityPostRequest;
-import com.seomeoki.post.dto.PostCreateRequest;
-import com.seomeoki.post.entity.CommunityBoard;
-import com.seomeoki.post.entity.PostSpace;
 import com.seomeoki.follow.service.FollowService;
 import com.seomeoki.notification.NotificationTargetType;
 import com.seomeoki.notification.NotificationType;
 import com.seomeoki.notification.service.NotificationService;
+import com.seomeoki.post.dto.CommunityPostRequest;
+import com.seomeoki.post.dto.PostCreateRequest;
 import com.seomeoki.post.dto.PostDetailResponse;
 import com.seomeoki.post.dto.PostListQuery;
-import com.seomeoki.post.dto.PostToolRequest;
-import com.seomeoki.post.entity.PostTool;
 import com.seomeoki.post.dto.PostRef;
 import com.seomeoki.post.dto.PostSummaryResponse;
+import com.seomeoki.post.dto.PostToolRequest;
 import com.seomeoki.post.dto.PostUpdateRequest;
+import com.seomeoki.post.entity.CommunityBoard;
 import com.seomeoki.post.entity.Post;
+import com.seomeoki.post.entity.PostSpace;
 import com.seomeoki.post.entity.PostStatus;
+import com.seomeoki.post.entity.PostTool;
 import com.seomeoki.post.entity.PostType;
 import com.seomeoki.post.entity.Tag;
 import com.seomeoki.post.repository.PostRepository;
 import com.seomeoki.post.repository.TagRepository;
 import com.seomeoki.reaction.repository.ReactionRepository;
-import com.seomeoki.report.service.NewMemberLimitService;
 import com.seomeoki.recipe.dto.RecipeRequest;
 import com.seomeoki.recipe.entity.RecipeDetail;
 import com.seomeoki.recipe.service.RecipeService;
+import com.seomeoki.report.service.NewMemberLimitService;
 import com.seomeoki.taxonomy.dto.TaxonomyItem;
 import com.seomeoki.taxonomy.service.TaxonomyService;
 import com.seomeoki.user.entity.User;
 import com.seomeoki.user.repository.UserRepository;
+import com.seomeoki.user.service.MemberMentions;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -75,6 +76,7 @@ public class PostService {
     private final NewMemberLimitService newMemberLimitService;
     private final AgentWriteReceiptRepository agentReceipts;
     private final CommentRepository comments;
+    private final MemberMentions mentions;
 
     @Transactional
     public PostDetailResponse create(Long userId, PostCreateRequest req) {
@@ -157,8 +159,9 @@ public class PostService {
                 reactionRepository.exists(ReactionRepository.Kind.LIKE, viewerId, id),
                 reactionRepository.exists(ReactionRepository.Kind.SAVE, viewerId, id),
                 !authorId.equals(viewerId) && followService.stats(authorId, viewerId).following());
-        return PostDetailResponse.from(post, recipeOf(post), toolNames())
-                .with(newMemberLimitService.isNewMember(authorId), viewer);
+        var detail = PostDetailResponse.from(post, recipeOf(post), toolNames());
+        var nicknames = post.getAgent() == null || detail.body() == null ? null : mentions.resolve(MemberMentions.extract(detail.body()));
+        return detail.with(newMemberLimitService.isNewMember(authorId), viewer, nicknames);
     }
 
     // UserService가 이 서비스를 쓰므로 순환을 피하려고 회원 저장소로 직접 확인한다

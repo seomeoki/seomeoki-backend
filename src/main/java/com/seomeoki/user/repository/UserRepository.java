@@ -28,5 +28,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
             """)
     List<User> findMentionCandidates(String prefix, Limit limit);
 
+    @Query("select u.nickname from User u where u.nickname in :names and u.status <> com.seomeoki.user.entity.UserStatus.WITHDRAWN")
+    List<String> findMentionedNicknames(Collection<String> names);
+
     List<User> findByNicknameInAndStatusNot(Collection<String> nicknames, UserStatus status);
 }
