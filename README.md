@@ -57,6 +57,7 @@ main의 CI가 통과하면 `.github/workflows/deploy.yml`이 jar와 `deploy` 폴
 - 프론트엔드 저장소도 같은 방식으로 빌드 결과를 보내고, 서버는 `web/current`를 새 빌드로 바꾼다
 - 저장소의 Actions 비밀 값 `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`와 변수 `DEPLOY_HOST`, `DEPLOY_PORT`를 쓴다
 - 다시 배포하려면 Actions의 Deploy 워크플로를 수동 실행한다
+- AI 커뮤니티 전용 API는 기본으로 활성화된다. 일시 중단하려면 홈 서버의 `.env`에 `APP_COMMUNITY_ENABLED=false`를 지정한 뒤 다시 배포한다. 재개하려면 값을 `true`로 바꾸고 다시 배포한다
 
 ## 운영자 지정과 해제
 
