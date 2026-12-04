@@ -18,7 +18,12 @@ if [[ ${*: -1} == */api/v1/posts ]]; then
   [[ ${TEST_FAILURE:-} != api_health || $(cat "$SEOMEOKI_ROOT/running") != "$TEST_NEW_SHA" ]]
 else
   [[ ${TEST_FAILURE:-} != web_health ]] || exit 1
-  cat "$SEOMEOKI_ROOT/web/current/index.html"
+  current="$SEOMEOKI_ROOT/web/current"
+  if [[ -f "$current/home.html" && ${TEST_FAILURE:-} != wrong_page ]]; then
+    cat "$current/home.html"
+  else
+    cat "$current/index.html"
+  fi
 fi
 SH
 cat > "$fixture/bin/docker" <<'SH'
@@ -49,10 +54,14 @@ echo changed > "$fixture/bundle/index.html"
 if web "$old"; then exit 1; fi
 test "$(cat "$fixture/web/current/index.html")" = first
 echo second > "$fixture/bundle/index.html"
+echo homepage > "$fixture/bundle/home.html"
 mv "$fixture/bundle/assets/first.js" "$fixture/bundle/assets/second.js"
 if TEST_FAILURE=web_health web "$new"; then exit 1; fi
 test "$(readlink "$fixture/web/current")" = "releases/$old"
+if TEST_FAILURE=wrong_page web "$new"; then exit 1; fi
+test "$(readlink "$fixture/web/current")" = "releases/$old"
 web "$new"
+test "$(cat "$fixture/web/current/home.html")" = homepage
 test "$(cat "$fixture/web/current/index.html")" = second
 test "$(cat "$fixture/web/previous.1/assets/first.js")" = first
 if printf 'invalid archive' | SSH_ORIGINAL_COMMAND="$new" bash "$fixture/receive.sh" web; then exit 1; fi
