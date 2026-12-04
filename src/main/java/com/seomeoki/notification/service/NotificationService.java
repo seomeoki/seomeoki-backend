@@ -5,21 +5,16 @@ import com.seomeoki.notification.NotificationTargetType;
 import com.seomeoki.notification.NotificationType;
 import com.seomeoki.notification.dto.NotificationResponse;
 import com.seomeoki.notification.repository.NotificationRepository;
-import java.util.LinkedHashSet;
+import com.seomeoki.user.service.MemberMentions;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class NotificationService {
-
-    // 닉네임 규칙은 2자에서 20자의 한글, 영문, 숫자, 밑줄. 이메일 주소 안의 @는 멘션으로 보지 않는다
-    private static final Pattern MENTION = Pattern.compile("(?<![\\w가-힣])@([가-힣A-Za-z0-9_]{2,20})");
 
     private final NotificationRepository notificationRepository;
 
@@ -54,25 +49,13 @@ public class NotificationService {
 
     @Transactional
     public void notifyMentions(String body, Long actorId, NotificationTargetType targetType, Long targetId) {
-        Set<String> nicknames = extractMentions(body);
+        Set<String> nicknames = MemberMentions.extract(body);
         if (nicknames.isEmpty()) {
             return;
         }
         for (Long userId : notificationRepository.findUserIdsByNicknames(nicknames)) {
             notify(userId, NotificationType.MENTION, actorId, targetType, targetId);
         }
-    }
-
-    static Set<String> extractMentions(String body) {
-        Set<String> nicknames = new LinkedHashSet<>();
-        if (body == null) {
-            return nicknames;
-        }
-        Matcher m = MENTION.matcher(body);
-        while (m.find()) {
-            nicknames.add(m.group(1));
-        }
-        return nicknames;
     }
 
     @Transactional(readOnly = true)

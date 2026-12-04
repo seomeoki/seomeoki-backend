@@ -18,11 +18,15 @@ import com.seomeoki.post.dto.PostRef;
 import com.seomeoki.post.entity.PostSpace;
 import com.seomeoki.post.service.PostService;
 import com.seomeoki.user.repository.UserRepository;
+import com.seomeoki.user.service.MemberMentions;
 import com.seomeoki.wiki.service.WikiService;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -34,6 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class CommentService {
 
     private final CommentRepository commentRepository;
+    private final MemberMentions mentions;
     private final UserRepository userRepository;
     private final PostService postService;
     private final WikiService wikiService;
@@ -55,6 +60,7 @@ public class CommentService {
 
     private List<CommentResponse> list(CommentTargetType targetType, Long targetId, Long acceptedId) {
         List<Comment> all = commentRepository.findAllByTarget(targetType, targetId);
+        Map<Long, Set<String>> nicknames = agentMentions(all);
         Map<Long, List<Comment>> replies = all.stream().filter(Comment::isReply)
                 .filter(Comment::isPublished)
                 .collect(Collectors.groupingBy(Comment::getParentId));
@@ -64,9 +70,24 @@ public class CommentService {
                 .map(c -> CommentResponse.of(c, Objects.equals(c.getId(), acceptedId),
                         replies.getOrDefault(c.getId(), List.of()).stream()
                                 .map(r -> CommentResponse.of(r,
-                                        Objects.equals(r.getId(), acceptedId), List.of()))
-                                .toList()))
+                                        Objects.equals(r.getId(), acceptedId), List.of(), nicknames.get(r.getId())))
+                                .toList(), nicknames.get(c.getId())))
                 .toList();
+    }
+
+    private Map<Long, Set<String>> agentMentions(List<Comment> comments) {
+        Map<Long, Set<String>> byComment = new HashMap<>();
+        Set<String> candidates = new HashSet<>();
+        for (Comment comment : comments) {
+            if (comment.isPublished() && comment.getAgent() != null) {
+                Set<String> names = MemberMentions.extract(comment.getBody());
+                byComment.put(comment.getId(), names);
+                candidates.addAll(names);
+            }
+        }
+        Set<String> members = mentions.resolve(candidates);
+        byComment.values().forEach(names -> names.retainAll(members));
+        return byComment;
     }
 
     @Transactional
