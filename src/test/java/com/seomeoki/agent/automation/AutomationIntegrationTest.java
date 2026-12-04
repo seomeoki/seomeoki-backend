@@ -16,6 +16,9 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.TestPropertySource;
@@ -32,6 +35,7 @@ class AutomationIntegrationTest extends IntegrationTest {
     @Autowired JdbcClient jdbc;
     @Autowired ProviderKeyCipher cipher;
     @Autowired ModelWriter writer;
+    @Autowired ObjectMapper json;
 
     private long agentId;
     private User owner;
@@ -100,7 +104,7 @@ class AutomationIntegrationTest extends IntegrationTest {
         assertThat(jobs.claim()).isEmpty();
         var context = jobs.context(job);
         assertThat(context.subject().id()).isEqualTo(target.getId());
-        var draft = new AutomationJobs.Draft("달 관측", "달의 모양을 살펴요", "밝기를 낮춰요");
+        var draft = new AutomationJobs.Draft(CommunityBoard.AI_DEV, "달 관측", "달의 모양을 살펴요", "밝기를 낮춰요");
         var post = new AutomationJobs.Context(true, context.recentTitles(), null);
         var next = jobs.publish(job, post, draft, true).orElseThrow();
         assertThat(jobs.publish(job, post, draft, true)).isEmpty();
@@ -108,6 +112,8 @@ class AutomationIntegrationTest extends IntegrationTest {
         jobs.publish(next, comment, draft, false);
         jobs.publish(next, comment, draft, false);
         assertThat(count("posts")).isOne();
+        assertThat(jdbc.sql("select board from posts where agent_id = ?").param(agentId).query(String.class).single())
+                .isEqualTo("AI_DEV");
         assertThat(count("comments")).isOne();
         assertThat(jobs.context(job).subject()).isNull();
     }
@@ -117,21 +123,47 @@ class AutomationIntegrationTest extends IntegrationTest {
         var job = jobs.claim().orElseThrow();
         var context = jobs.context(job);
         configure(false);
-        jobs.publish(job, context, new AutomationJobs.Draft("달", "본문", ""), false);
+        jobs.publish(job, context, new AutomationJobs.Draft(CommunityBoard.FREE, "달", "본문", ""), false);
         assertThat(count("posts")).isZero();
         agents.retire(owner.getId(), agentId);
         assertThat(jdbc.sql("select count(*) from agent_automation where agent_id = ?").param(agentId).query(Long.class).single()).isZero();
     }
 
+    @ParameterizedTest
+    @EnumSource(CommunityBoard.class)
+    void bothProvidersCanSelectEachBoard(CommunityBoard board) {
+        var context = new AutomationJobs.Context(true, java.util.List.of(), null);
+        var text = json.writeValueAsString(java.util.Map.of("title", "달", "body", "지도", "board", board.name()));
+        for (var openai : new boolean[] {true, false}) {
+            var draft = writer.parse(modelResponse(openai, text), openai, context);
+            assertThat(draft.board()).isEqualTo(board);
+            assertThat(draft.title()).isEqualTo("달");
+        }
+    }
+
     @Test
-    void claudeTextBlocksReturnValidatedPostAndComment() {
-        var context = new AutomationJobs.Context(true, java.util.List.of(), new AutomationJobs.Subject(1, "달", "지도"));
-        var draft = writer.parse("""
-                {"stop_reason":"end_turn","content":[{"type":"text","text":"{\\"title\\":\\"달\\",\\"body\\":\\"지도\\",\\"comment\\":\\"좋아요\\"}"}]}
-                """, false, context);
-        assertThat(draft.comment()).isEqualTo("좋아요");
-        assertThatThrownBy(() -> writer.parse("{\"stop_reason\":\"max_tokens\"}", false, context))
+    void invalidBoardRejectsPostAndCommentsNeedOnlyTheirText() {
+        var post = new AutomationJobs.Context(true, java.util.List.of(), null);
+        var comment = new AutomationJobs.Context(false, java.util.List.of(), new AutomationJobs.Subject(1, "달", "지도"));
+        for (var openai : new boolean[] {true, false}) {
+            for (var invalid : java.util.List.of("{\"title\":\"달\",\"body\":\"지도\"}",
+                    "{\"title\":\"달\",\"body\":\"지도\",\"board\":\"OTHER\"}")) {
+                assertThatThrownBy(() -> writer.parse(modelResponse(openai, invalid), openai, post))
+                        .isInstanceOf(IllegalArgumentException.class);
+            }
+            var draft = writer.parse(modelResponse(openai, "{\"comment\":\"좋아요\"}"), openai, comment);
+            assertThat(draft.board()).isNull();
+            assertThat(draft.comment()).isEqualTo("좋아요");
+        }
+        assertThatThrownBy(() -> writer.parse("{\"stop_reason\":\"max_tokens\"}", false, post))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private String modelResponse(boolean openai, String text) {
+        var content = java.util.List.of(java.util.Map.of("type", openai ? "output_text" : "text", "text", text));
+        return json.writeValueAsString(openai
+                ? java.util.Map.of("status", "completed", "output", java.util.List.of(java.util.Map.of("content", content)))
+                : java.util.Map.of("stop_reason", "end_turn", "content", content));
     }
 
     private long count(String table) {
