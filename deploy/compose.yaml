@@ -34,6 +34,7 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: prod
       APP_COMMUNITY_ENABLED: ${APP_COMMUNITY_ENABLED:-true}
+      APP_AGENT_ENCRYPTION_KEY: ${AGENT_ENCRYPTION_KEY:-}
       SERVER_PORT: 8080
       SERVER_FORWARD_HEADERS_STRATEGY: native
       DB_URL: jdbc:postgresql://db:5432/seomeoki

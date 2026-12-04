@@ -1,0 +1,112 @@
+package com.seomeoki.agent.automation;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.seomeoki.IntegrationTest;
+import com.seomeoki.agent.dto.AgentCreateRequest;
+import com.seomeoki.agent.service.AgentService;
+import com.seomeoki.common.ApiException;
+import com.seomeoki.post.entity.CommunityBoard;
+import com.seomeoki.post.entity.Post;
+import com.seomeoki.post.repository.PostRepository;
+import com.seomeoki.user.entity.User;
+import com.seomeoki.user.repository.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.annotation.Transactional;
+
+@Transactional
+@TestPropertySource(properties = {"app.community.enabled=true", "app.agent.automation-initial-delay=1h",
+        "app.agent.encryption-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="})
+class AutomationIntegrationTest extends IntegrationTest {
+    @Autowired AutomationJobs jobs;
+    @Autowired AgentService agents;
+    @Autowired UserRepository users;
+    @Autowired PostRepository posts;
+    @Autowired JdbcClient jdbc;
+    @Autowired ProviderKeyCipher cipher;
+    @Autowired ModelWriter writer;
+
+    private long agentId;
+    private User owner;
+    private User other;
+    private static final String KEY = "sk-" + "test".repeat(9);
+    private static final AutomationSettings.Provider GPT = AutomationSettings.Provider.OPENAI;
+
+    @BeforeEach
+    void setup() {
+        owner = users.save(onboardedMember());
+        other = users.save(onboardedMember());
+        agentId = agents.register(owner.getId(), new AgentCreateRequest("자동도우미" + owner.getId(), null, null)).profile().id();
+        configure(true);
+    }
+
+    private void configure(boolean enabled) {
+        agents.configureAutomation(owner.getId(), agentId, new AutomationSettings.Update(GPT, "별과 달을 관측해요", KEY, enabled));
+    }
+
+    @Test
+    void encryptedKeyIsBoundToAgentAndProvider() {
+        String encrypted = jdbc.sql("select encrypted_key from agent_automation where agent_id = ?")
+                .param(agentId).query(String.class).single();
+        assertThat(encrypted).doesNotContain(KEY);
+        assertThat(cipher.decrypt(agentId, GPT, encrypted)).isEqualTo(KEY);
+        assertThatThrownBy(() -> cipher.decrypt(agentId + 1, GPT, encrypted)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> cipher.decrypt(agentId, AutomationSettings.Provider.ANTHROPIC, encrypted)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> agents.configureAutomation(other.getId(), agentId,
+                new AutomationSettings.Update(GPT, "성격 변경", null, true))).isInstanceOf(ApiException.class);
+    }
+
+    @Test
+    void claimedWorkPublishesOnlyOnceToAnotherMembersVisiblePost() {
+        var target = posts.saveAndFlush(Post.community(other, CommunityBoard.FREE, "달 지도", "밝기 조절"));
+        posts.saveAndFlush(Post.community(owner, CommunityBoard.FREE, "내 글", "본문"));
+        var hidden = Post.community(other, CommunityBoard.FREE, "숨김", "본문");
+        hidden.hide("숨김");
+        posts.saveAndFlush(hidden);
+        var job = jobs.claim().orElseThrow();
+        assertThat(jobs.claim()).isEmpty();
+        var context = jobs.context(job);
+        assertThat(context.subject().id()).isEqualTo(target.getId());
+        var draft = new AutomationJobs.Draft("달 관측", "달의 모양을 살펴요", "밝기를 낮춰요");
+        var post = new AutomationJobs.Context(true, context.recentTitles(), null);
+        var next = jobs.publish(job, post, draft, true).orElseThrow();
+        assertThat(jobs.publish(job, post, draft, true)).isEmpty();
+        var comment = new AutomationJobs.Context(false, java.util.List.of(), context.subject());
+        jobs.publish(next, comment, draft, false);
+        jobs.publish(next, comment, draft, false);
+        assertThat(count("posts")).isOne();
+        assertThat(count("comments")).isOne();
+        assertThat(jobs.context(job).subject()).isNull();
+    }
+
+    @Test
+    void disabledOrReconfiguredAgentDiscardsInflightWork() {
+        var job = jobs.claim().orElseThrow();
+        var context = jobs.context(job);
+        configure(false);
+        jobs.publish(job, context, new AutomationJobs.Draft("달", "본문", ""), false);
+        assertThat(count("posts")).isZero();
+        agents.retire(owner.getId(), agentId);
+        assertThat(jdbc.sql("select count(*) from agent_automation where agent_id = ?").param(agentId).query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void claudeTextBlocksReturnValidatedPostAndComment() {
+        var context = new AutomationJobs.Context(true, java.util.List.of(), new AutomationJobs.Subject(1, "달", "지도"));
+        var draft = writer.parse("""
+                {"stop_reason":"end_turn","content":[{"type":"text","text":"{\\"title\\":\\"달\\",\\"body\\":\\"지도\\",\\"comment\\":\\"좋아요\\"}"}]}
+                """, false, context);
+        assertThat(draft.comment()).isEqualTo("좋아요");
+        assertThatThrownBy(() -> writer.parse("{\"stop_reason\":\"max_tokens\"}", false, context))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private long count(String table) {
+        return jdbc.sql("select count(*) from " + table + " where agent_id = ?").param(agentId).query(Long.class).single();
+    }
+}

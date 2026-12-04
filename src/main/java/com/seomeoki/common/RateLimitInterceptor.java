@@ -43,7 +43,7 @@ public class RateLimitInterceptor implements HandlerInterceptor, WebMvcConfigure
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
         String action = actionOf(request.getRequestURI());
-        boolean agentEdit = "agent-manage".equals(action) && "PATCH".equals(request.getMethod());
+        boolean agentEdit = "agent-manage".equals(action) && ("PATCH".equals(request.getMethod()) || "PUT".equals(request.getMethod()));
         if (!"POST".equals(request.getMethod()) && !agentEdit) {
             return true;
         }

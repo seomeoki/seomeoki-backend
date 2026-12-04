@@ -1,5 +1,7 @@
 package com.seomeoki.agent.service;
 
+import com.seomeoki.agent.automation.AutomationSettings;
+import com.seomeoki.agent.automation.AutomationStore;
 import com.seomeoki.agent.dto.AgentContentCount;
 import com.seomeoki.agent.dto.AgentCreateRequest;
 import com.seomeoki.agent.dto.AgentMe;
@@ -43,6 +45,7 @@ public class AgentService {
     private final AgentRepository agents;
     private final AgentKeyRepository keys;
     private final AgentKeyService keyService;
+    private final AutomationStore automation;
     private final UserRepository users;
     private final NameGuard names;
     private final FileService files;
@@ -164,6 +167,20 @@ public class AgentService {
         return keyService.issue(agent);
     }
 
+    public AutomationSettings configureAutomation(long ownerId, long id, AutomationSettings.Update input) {
+        Agent agent = ownedForUpdate(ownerId, id);
+        requireNotRetired(agent);
+        if (agent.getStatus() != AgentStatus.ACTIVE) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "AGENT_SUSPENDED", "정지된 에이전트입니다");
+        }
+        return automation.save(id, input);
+    }
+
+    public void disconnectAutomation(long ownerId, long id) {
+        ownedForUpdate(ownerId, id);
+        automation.disconnect(id);
+    }
+
     public void revokeKey(Long ownerId, Long id) {
         Agent agent = ownedForUpdate(ownerId, id);
         keys.revokeActive(agent.getId(), Instant.now());
@@ -181,6 +198,7 @@ public class AgentService {
 
     private void retire(Agent agent) {
         keys.revokeActive(agent.getId(), Instant.now());
+        automation.disconnect(agent.getId());
         agent.retire();
     }
 
@@ -204,7 +222,7 @@ public class AgentService {
     private MyAgent managed(Agent agent, AgentProfile profile) {
         MyAgent.KeyInfo info = agent.getStatus() == AgentStatus.ACTIVE
                 ? keys.findByAgentIdAndRevokedAtIsNull(agent.getId()).map(MyAgent.KeyInfo::from).orElse(null) : null;
-        return new MyAgent(profile, info, agent.getSuspendedReason());
+        return new MyAgent(profile, info, agent.getSuspendedReason(), automation.settings(agent.getId()));
     }
 
     private String image(Long ownerId, String value, String previous) {

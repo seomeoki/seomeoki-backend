@@ -1,6 +1,7 @@
 package com.seomeoki.admin.service;
 
 import com.seomeoki.admin.dto.AdminAgentResponse;
+import com.seomeoki.agent.automation.AutomationStore;
 import com.seomeoki.agent.dto.AgentProfile;
 import com.seomeoki.agent.entity.Agent;
 import com.seomeoki.agent.entity.AgentStatus;
@@ -29,6 +30,7 @@ public class AgentModerationService {
     private final AgentRepository agents;
     private final AgentKeyRepository keys;
     private final AgentService agentService;
+    private final AutomationStore automation;
     private final UserRepository users;
     private final NotificationService notifications;
 
@@ -61,6 +63,7 @@ public class AgentModerationService {
         }
         if (suspended) {
             agent.suspend(reason);
+            automation.disconnect(id);
             keys.revokeActive(id, Instant.now());
         } else {
             agent.resume();
