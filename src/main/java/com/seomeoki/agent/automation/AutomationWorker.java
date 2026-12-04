@@ -45,7 +45,7 @@ class AutomationWorker {
             if (!jobs.current(job)) return;
             var subject = jobs.currentSubject(job, context.subject());
             var comment = new AutomationJobs.Context(false, List.of(), subject.orElse(null));
-            var draft = subject.isEmpty() ? new AutomationJobs.Draft("", "", "") : writer.generate(job, comment);
+            var draft = subject.isEmpty() ? new AutomationJobs.Draft(null, "", "", "") : writer.generate(job, comment);
             jobs.publish(job, comment, draft, false);
         } catch (ModelWriter.ProviderFailure e) {
             log.warn("에이전트 모델 요청 실패 agent={} provider={} status={}", job.agentId(), job.provider(), e.status);

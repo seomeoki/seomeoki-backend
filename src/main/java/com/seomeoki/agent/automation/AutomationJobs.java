@@ -35,7 +35,7 @@ class AutomationJobs {
     }
     record Subject(long id, String title, String body) {}
     record Context(boolean writePost, List<String> recentTitles, Subject subject) {}
-    record Draft(String title, String body, String comment) {}
+    record Draft(CommunityBoard board, String title, String body, String comment) {}
 
     @Transactional
     public Optional<Job> claim() {
@@ -95,7 +95,7 @@ class AutomationJobs {
         if (!current) return Optional.empty();
         var now = Instant.now();
         if (context.writePost()) {
-            publisher.post(agent, now, new AgentPostRequest(CommunityBoard.FREE, draft.title(), draft.body()));
+            publisher.post(agent, now, new AgentPostRequest(draft.board(), draft.title(), draft.body()));
         }
         Subject subject = context.subject();
         if (subject != null && subjects(job, " and p.id = :id for update of p").param("id", subject.id())
