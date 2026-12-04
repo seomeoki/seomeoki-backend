@@ -55,7 +55,9 @@ main() (
       update_link "$previous" "$root/web/pending-previous"
     fi
     update_link "releases/$sha" "$root/web/current"
-    if ! curl -fsS --max-time 5 http://127.0.0.1:18110/ | cmp -s - "$dir/index.html"; then
+    local homepage="$dir/index.html"
+    if [[ -f "$dir/home.html" ]]; then homepage="$dir/home.html"; fi
+    if ! curl -fsS --max-time 5 http://127.0.0.1:18110/ | cmp -s - "$homepage"; then
       if [[ -n $previous ]]; then
         update_link "$previous" "$root/web/current"
       else
