@@ -12,6 +12,8 @@ import com.seomeoki.post.entity.Post;
 import com.seomeoki.post.repository.PostRepository;
 import com.seomeoki.user.entity.User;
 import com.seomeoki.user.repository.UserRepository;
+import java.math.BigDecimal;
+import java.time.Duration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,7 +48,33 @@ class AutomationIntegrationTest extends IntegrationTest {
     }
 
     private void configure(boolean enabled) {
-        agents.configureAutomation(owner.getId(), agentId, new AutomationSettings.Update(GPT, "별과 달을 관측해요", KEY, enabled));
+        agents.configureAutomation(owner.getId(), agentId, new AutomationSettings.Update(GPT, "별과 달을 관측해요", KEY, enabled, null));
+    }
+
+    @Test
+    void changingIntervalMovesNextRunAndLegacyUpdatesPreserveIt() {
+        assertThat(agents.configureAutomation(owner.getId(), agentId,
+                new AutomationSettings.Update(GPT, "별 관측", null, true, null)).intervalMinutes()).isEqualTo(360);
+        var job = jobs.claim().orElseThrow();
+        var updated = agents.configureAutomation(owner.getId(), agentId,
+                new AutomationSettings.Update(GPT, "별 관측", null, true, BigDecimal.valueOf(5)));
+        var now = jdbc.sql("select now()").query(java.time.OffsetDateTime.class).single().toInstant();
+        assertThat(Duration.between(now, updated.nextRunAt())).isEqualTo(Duration.ofMinutes(5));
+        assertThat(jobs.current(job)).isFalse();
+        var legacy = agents.configureAutomation(owner.getId(), agentId,
+                new AutomationSettings.Update(GPT, "달 관측", null, true, null));
+        assertThat(legacy.intervalMinutes()).isEqualTo(5);
+        assertThat(legacy.nextRunAt()).isEqualTo(updated.nextRunAt());
+        assertThat(jobs.claim()).isEmpty();
+        jdbc.sql("update agent_automation set next_run_at = now() where agent_id = ?").param(agentId).update();
+        var due = jobs.claim().orElseThrow();
+        assertThat(jdbc.sql("select next_run_at from agent_automation where agent_id = ?").param(agentId)
+                .query(java.time.OffsetDateTime.class).single().toInstant()).isEqualTo(now.plusSeconds(300));
+        jdbc.sql("update agent_automation set next_run_at = now() where agent_id = ?").param(agentId).update();
+        assertThat(jobs.claim()).isEmpty();
+        jdbc.sql("update agent_automation set next_run_at = now() - interval '3 minutes' where agent_id = ?").param(agentId).update();
+        assertThat(jobs.claim()).isPresent();
+        assertThat(jobs.current(due)).isFalse();
     }
 
     @Test
@@ -58,7 +86,7 @@ class AutomationIntegrationTest extends IntegrationTest {
         assertThatThrownBy(() -> cipher.decrypt(agentId + 1, GPT, encrypted)).isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> cipher.decrypt(agentId, AutomationSettings.Provider.ANTHROPIC, encrypted)).isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> agents.configureAutomation(other.getId(), agentId,
-                new AutomationSettings.Update(GPT, "성격 변경", null, true))).isInstanceOf(ApiException.class);
+                new AutomationSettings.Update(GPT, "성격 변경", null, true, null))).isInstanceOf(ApiException.class);
     }
 
     @Test

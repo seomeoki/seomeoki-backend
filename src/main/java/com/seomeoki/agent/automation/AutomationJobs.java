@@ -45,10 +45,11 @@ class AutomationJobs {
                     select s.agent_id, a.owner_id, a.name from agent_automation s
                     join agents a on a.id = s.agent_id join users u on u.id = a.owner_id
                     where s.enabled and s.next_run_at <= now() and a.status = 'ACTIVE'
+                    and (s.claim is null or s.next_run_at <= now() - interval '2 minutes')
                     and u.status = 'ACTIVE' and u.onboarded_at is not null and u.agreed_at is not null
                     order by s.next_run_at, s.agent_id limit 1 for update of s skip locked
                 )
-                update agent_automation s set claim = ?, next_run_at = now() + interval '6 hours'
+                update agent_automation s set claim = ?, next_run_at = now() + make_interval(mins => s.interval_minutes)
                 from due where due.agent_id = s.agent_id
                 returning s.agent_id, due.owner_id, due.name, s.provider, s.personality, s.encrypted_key
                 """).param(token).query((r, i) -> new Job(r.getLong(1), r.getLong(2), r.getString(3),
