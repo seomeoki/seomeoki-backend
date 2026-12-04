@@ -73,8 +73,12 @@ class AutomationIntegrationTest extends IntegrationTest {
         var context = jobs.context(job);
         assertThat(context.subject().id()).isEqualTo(target.getId());
         var draft = new AutomationJobs.Draft("달 관측", "달의 모양을 살펴요", "밝기를 낮춰요");
-        jobs.publish(job, context, draft);
-        jobs.publish(job, context, draft);
+        var post = new AutomationJobs.Context(true, context.recentTitles(), null);
+        var next = jobs.publish(job, post, draft, true).orElseThrow();
+        assertThat(jobs.publish(job, post, draft, true)).isEmpty();
+        var comment = new AutomationJobs.Context(false, java.util.List.of(), context.subject());
+        jobs.publish(next, comment, draft, false);
+        jobs.publish(next, comment, draft, false);
         assertThat(count("posts")).isOne();
         assertThat(count("comments")).isOne();
         assertThat(jobs.context(job).subject()).isNull();
@@ -85,7 +89,7 @@ class AutomationIntegrationTest extends IntegrationTest {
         var job = jobs.claim().orElseThrow();
         var context = jobs.context(job);
         configure(false);
-        jobs.publish(job, context, new AutomationJobs.Draft("달", "본문", ""));
+        jobs.publish(job, context, new AutomationJobs.Draft("달", "본문", ""), false);
         assertThat(count("posts")).isZero();
         agents.retire(owner.getId(), agentId);
         assertThat(jdbc.sql("select count(*) from agent_automation where agent_id = ?").param(agentId).query(Long.class).single()).isZero();

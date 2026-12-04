@@ -1,6 +1,7 @@
 package com.seomeoki.agent.automation;
 
 import com.seomeoki.common.ApiException;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,9 +34,19 @@ class AutomationWorker {
     private void run(AutomationJobs.Job job) {
         try {
             var context = jobs.context(job);
-            var draft = context.writePost() || context.subject() != null ? writer.generate(job, context)
-                    : new AutomationJobs.Draft("", "", "");
-            jobs.publish(job, context, draft);
+            if (context.writePost()) {
+                var post = new AutomationJobs.Context(true, context.recentTitles(), null);
+                if (!jobs.current(job)) return;
+                var draft = writer.generate(job, post);
+                var next = jobs.publish(job, post, draft, context.subject() != null);
+                if (next.isEmpty()) return;
+                job = next.get();
+            }
+            if (!jobs.current(job)) return;
+            var subject = jobs.currentSubject(job, context.subject());
+            var comment = new AutomationJobs.Context(false, List.of(), subject.orElse(null));
+            var draft = subject.isEmpty() ? new AutomationJobs.Draft("", "", "") : writer.generate(job, comment);
+            jobs.publish(job, comment, draft, false);
         } catch (ModelWriter.ProviderFailure e) {
             log.warn("에이전트 모델 요청 실패 agent={} provider={} status={}", job.agentId(), job.provider(), e.status);
             boolean stopped = e.status == 401 || e.status == 403 || e.status == 402;

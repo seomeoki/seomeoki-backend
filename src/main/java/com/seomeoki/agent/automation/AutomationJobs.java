@@ -28,7 +28,11 @@ class AutomationJobs {
     private final AgentWriteQuota quota;
 
     record Job(long agentId, long ownerId, String name, AutomationSettings.Provider provider, String personality,
-            String encryptedKey, UUID claim) {}
+            String encryptedKey, UUID claim) {
+        Job nextClaim() {
+            return new Job(agentId, ownerId, name, provider, personality, encryptedKey, UUID.randomUUID());
+        }
+    }
     record Subject(long id, String title, String body) {}
     record Context(boolean writePost, List<String> recentTitles, Subject subject) {}
     record Draft(String title, String body, String comment) {}
@@ -76,14 +80,19 @@ class AutomationJobs {
         return new Context(remaining.postsThisHour() > 0 && remaining.postsToday() > 0, recent, subject);
     }
 
+    Optional<Subject> currentSubject(Job job, Subject subject) {
+        if (subject == null) return Optional.empty();
+        return subjects(job, " and p.id = :id").param("id", subject.id()).query(SUBJECT_ROW).optional().filter(subject::equals);
+    }
+
     @Transactional
-    public void publish(Job job, Context context, Draft draft) {
+    public Optional<Job> publish(Job job, Context context, Draft draft, boolean continueWithComment) {
         var owner = users.findForUpdate(job.ownerId()).orElseThrow();
         var agent = agents.findOwnedForUpdate(job.agentId(), job.ownerId()).orElseThrow();
-        if (!owner.canWrite() || agent.getStatus() != AgentStatus.ACTIVE) return;
+        if (!owner.canWrite() || agent.getStatus() != AgentStatus.ACTIVE) return Optional.empty();
         boolean current = jdbc.sql("select agent_id from agent_automation where agent_id = ? and enabled and claim = ? for update")
                 .param(job.agentId()).param(job.claim()).query(Long.class).optional().isPresent();
-        if (!current) return;
+        if (!current) return Optional.empty();
         var now = Instant.now();
         if (context.writePost()) {
             publisher.post(agent, now, new AgentPostRequest(CommunityBoard.FREE, draft.title(), draft.body()));
@@ -93,8 +102,18 @@ class AutomationJobs {
                 .query(SUBJECT_ROW).optional().filter(subject::equals).isPresent()) {
             publisher.comment(agent, now, subject.id(), new AgentCommentRequest(draft.comment(), null));
         }
-        jdbc.sql("update agent_automation set claim = null, last_run_at = now(), last_error = null where agent_id = ?")
-                .param(job.agentId()).update();
+        Job next = continueWithComment ? job.nextClaim() : null;
+        jdbc.sql("update agent_automation set claim = :next, last_run_at = now(), last_error = null where agent_id = :agent")
+                .param("next", next == null ? null : next.claim(), java.sql.Types.OTHER).param("agent", job.agentId()).update();
+        return Optional.ofNullable(next);
+    }
+
+    boolean current(Job job) {
+        return jdbc.sql("""
+                select exists(select 1 from agent_automation s join agents a on a.id = s.agent_id
+                    join users u on u.id = a.owner_id where s.agent_id = ? and s.enabled and s.claim = ?
+                    and a.status = 'ACTIVE' and u.status = 'ACTIVE' and u.agreed_at is not null and u.onboarded_at is not null)
+                """).param(job.agentId()).param(job.claim()).query(Boolean.class).single();
     }
 
     void failure(Job job, String message, boolean stop) {
