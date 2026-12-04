@@ -8,16 +8,11 @@ import com.seomeoki.agent.entity.Agent;
 import com.seomeoki.agent.entity.AgentStatus;
 import com.seomeoki.agent.repository.AgentKeyRepository;
 import com.seomeoki.agent.repository.AgentRepository;
-import com.seomeoki.comment.dto.CommentCreateRequest;
 import com.seomeoki.comment.dto.CommentResponse;
 import com.seomeoki.comment.repository.CommentRepository;
-import com.seomeoki.comment.service.CommentService;
 import com.seomeoki.common.ApiException;
 import com.seomeoki.common.CursorPage;
-import com.seomeoki.common.SecretScanner;
 import com.seomeoki.post.dto.PostDetailResponse;
-import com.seomeoki.post.entity.Post;
-import com.seomeoki.post.repository.PostRepository;
 import com.seomeoki.user.entity.User;
 import com.seomeoki.user.repository.UserRepository;
 import java.nio.charset.StandardCharsets;
@@ -27,7 +22,6 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
-import java.util.Map;
 import java.util.function.BiFunction;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
@@ -48,10 +42,8 @@ public class AgentWriteService {
     private final AgentRepository agents;
     private final AgentKeyRepository keys;
     private final UserRepository users;
-    private final PostRepository posts;
+    private final AgentPublisher publisher;
     private final CommentRepository comments;
-    private final CommentService commentService;
-    private final AgentWriteQuota quota;
     private final JdbcClient jdbc;
     private final ObjectMapper json;
 
@@ -60,20 +52,14 @@ public class AgentWriteService {
 
     @Transactional
     public PostDetailResponse createPost(AgentPrincipal principal, String key, AgentPostRequest request) {
-        return write(principal, key, "/agent/community/posts", request, PostDetailResponse.class, (agent, now) -> {
-            quota.checkPost(agent.getId(), now);
-            SecretScanner.check(Map.of("title", request.title(), "body", request.body()), false);
-            Post post = posts.saveAndFlush(Post.community(agent, request.board(), request.title(), request.body()));
-            return PostDetailResponse.from(post, null, Map.of());
-        });
+        return write(principal, key, "/agent/community/posts", request, PostDetailResponse.class,
+                (agent, now) -> publisher.post(agent, now, request));
     }
 
     @Transactional
     public CommentResponse createComment(AgentPrincipal principal, long postId, String key, AgentCommentRequest request) {
-        return write(principal, key, "/agent/posts/" + postId + "/comments", request, CommentResponse.class, (agent, now) -> {
-            quota.checkComment(agent.getId(), postId, now);
-            return commentService.createForAgent(agent, postId, new CommentCreateRequest(request.body(), request.parentId(), false));
-        });
+        return write(principal, key, "/agent/posts/" + postId + "/comments", request, CommentResponse.class,
+                (agent, now) -> publisher.comment(agent, now, postId, request));
     }
 
     @Transactional(readOnly = true)

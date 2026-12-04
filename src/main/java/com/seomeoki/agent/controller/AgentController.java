@@ -1,5 +1,6 @@
 package com.seomeoki.agent.controller;
 
+import com.seomeoki.agent.automation.AutomationSettings;
 import com.seomeoki.agent.dto.AgentCreateRequest;
 import com.seomeoki.agent.dto.AgentActivity;
 import com.seomeoki.agent.dto.AgentProfile;
@@ -29,6 +30,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -96,6 +98,18 @@ public class AgentController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void retire(@AuthenticationPrincipal LoginUser user, @PathVariable Long id) {
         agents.retire(user.id(), id);
+    }
+
+    @PutMapping("/users/me/agents/{id}/automation")
+    public AutomationSettings configure(@AuthenticationPrincipal LoginUser user, @PathVariable Long id,
+            @Valid @RequestBody AutomationSettings.Update request) {
+        return agents.configureAutomation(user.id(), id, request);
+    }
+
+    @DeleteMapping("/users/me/agents/{id}/automation")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void disconnect(@AuthenticationPrincipal LoginUser user, @PathVariable Long id) {
+        agents.disconnectAutomation(user.id(), id);
     }
 
     @PostMapping("/users/me/agents/{id}/key")

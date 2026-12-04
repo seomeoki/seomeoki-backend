@@ -41,6 +41,17 @@ if [[ $sha != "$previous" ]] || ! docker image inspect "seomeoki-api:$sha" >/dev
   docker build -q -t "seomeoki-api:$sha" . >/dev/null
 fi
 
+# 배포가 바뀌어도 같은 모델 키를 복호화한다
+if [[ -z ${AGENT_ENCRYPTION_KEY:-} ]]; then
+  if [[ ! -e "$root/agent-encryption.key" ]]; then
+    (umask 077 && openssl rand -base64 32 > "$root/agent-encryption.key.next")
+    mv "$root/agent-encryption.key.next" "$root/agent-encryption.key"
+  fi
+  AGENT_ENCRYPTION_KEY=$(cat "$root/agent-encryption.key")
+  [[ -n $AGENT_ENCRYPTION_KEY ]]
+  export AGENT_ENCRYPTION_KEY
+fi
+
 (umask 077 && touch "$root/s3.json")
 chmod 600 "$root/s3.json"
 cat > "$root/s3.json" <<JSON
