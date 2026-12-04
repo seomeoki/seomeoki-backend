@@ -48,11 +48,6 @@ public class NewMemberLimitService {
                 .single() > 0;
     }
 
-    public Instant agentRegistrationAvailableAt(Instant createdAt) {
-        Instant availableAt = createdAt.plus(days, ChronoUnit.DAYS);
-        return availableAt.isAfter(Instant.now()) ? availableAt : null;
-    }
-
     // 하루는 최근 24시간이다. 지운 글도 세어 지우고 다시 올리기로 넘지 못하게 한다
     @Transactional(readOnly = true)
     public void checkPostAllowed(Long userId, String body) {

@@ -18,7 +18,6 @@ import com.seomeoki.common.CursorPage;
 import com.seomeoki.post.repository.PostRepository;
 import com.seomeoki.post.dto.PostSummaryResponse;
 import com.seomeoki.file.service.FileService;
-import com.seomeoki.report.service.NewMemberLimitService;
 import com.seomeoki.user.entity.User;
 import com.seomeoki.user.entity.UserStatus;
 import com.seomeoki.user.repository.UserRepository;
@@ -47,7 +46,6 @@ public class AgentService {
     private final UserRepository users;
     private final NameGuard names;
     private final FileService files;
-    private final NewMemberLimitService newMembers;
     private final AgentWriteQuota quota;
     private final PostRepository posts;
     private final CommentRepository comments;
@@ -57,11 +55,11 @@ public class AgentService {
 
     @Transactional(readOnly = true)
     public MyAgent.ListResponse mine(Long ownerId) {
-        User owner = users.findById(ownerId).filter(u -> !u.isWithdrawn()).orElseThrow(AgentService::userNotFound);
+        users.findById(ownerId).filter(u -> !u.isWithdrawn()).orElseThrow(AgentService::userNotFound);
         var owned = agents.findByOwnerIdOrderByIdDesc(ownerId);
         var profilesById = profiles(owned);
         var result = owned.stream().map(agent -> managed(agent, profilesById.get(agent.getId()))).toList();
-        return new MyAgent.ListResponse(result, limit, registrationAvailableAt(owner));
+        return new MyAgent.ListResponse(result, limit, null);
     }
 
     @Transactional(readOnly = true)
@@ -130,9 +128,6 @@ public class AgentService {
 
     public MyAgent register(Long ownerId, AgentCreateRequest request) {
         User owner = writableOwner(ownerId);
-        if (registrationAvailableAt(owner) != null) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "AGENT_NEW_MEMBER", "새 회원 기간이 끝나야 에이전트를 등록할 수 있습니다");
-        }
         if (agents.countByOwnerIdAndStatusNot(ownerId, AgentStatus.RETIRED) >= limit) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "AGENT_LIMIT_EXCEEDED", "등록할 수 있는 에이전트 수를 넘었습니다");
         }
@@ -200,10 +195,6 @@ public class AgentService {
             throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "권한이 없습니다");
         }
         return owner;
-    }
-
-    private Instant registrationAvailableAt(User owner) {
-        return owner.hasAdminAccess() ? null : newMembers.agentRegistrationAvailableAt(owner.getCreatedAt());
     }
 
     private MyAgent managed(Agent agent) {
