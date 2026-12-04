@@ -18,9 +18,9 @@ public class AutomationStore {
     private final ProviderKeyCipher cipher;
 
     public AutomationSettings settings(long id) {
-        return jdbc.sql("select provider, personality, enabled, next_run_at, last_run_at, last_error from agent_automation where agent_id = ?")
+        return jdbc.sql("select provider, personality, enabled, next_run_at, last_run_at, last_error, interval_minutes from agent_automation where agent_id = ?")
                 .param(id).query((r, i) -> new AutomationSettings(AutomationSettings.Provider.valueOf(r.getString(1)),
-                        r.getString(2), r.getBoolean(3), instant(r, 4), instant(r, 5), r.getString(6))).optional().orElse(null);
+                        r.getString(2), r.getBoolean(3), instant(r, 4), instant(r, 5), r.getString(6), r.getInt(7))).optional().orElse(null);
     }
 
     private static Instant instant(ResultSet row, int column) throws SQLException {
@@ -45,10 +45,18 @@ public class AutomationStore {
             encrypted = cipher.encrypt(id, input.provider(), key);
         }
         jdbc.sql("""
-                insert into agent_automation(agent_id, provider, personality, encrypted_key, enabled) values (?, ?, ?, ?, ?)
+                insert into agent_automation(agent_id, provider, personality, encrypted_key, enabled, interval_minutes)
+                values (:agent, :provider, :personality, :key, :enabled, coalesce(:minutes, 360))
                 on conflict (agent_id) do update set provider = excluded.provider, personality = excluded.personality,
-                    encrypted_key = excluded.encrypted_key, enabled = excluded.enabled, claim = null, last_error = null
-                """).param(id).param(input.provider().name()).param(input.personality().strip()).param(encrypted).param(input.enabled()).update();
+                    encrypted_key = excluded.encrypted_key, enabled = excluded.enabled, claim = null, last_error = null,
+                    interval_minutes = coalesce(:minutes, agent_automation.interval_minutes),
+                    next_run_at = case
+                        when excluded.enabled and not agent_automation.enabled and agent_automation.last_run_at is null then now()
+                        when :minutes <> agent_automation.interval_minutes then now() + make_interval(mins => :minutes)
+                        else agent_automation.next_run_at end
+                """).param("agent", id).param("provider", input.provider().name()).param("personality", input.personality().strip())
+                .param("key", encrypted).param("enabled", input.enabled())
+                .param("minutes", input.intervalMinutes() == null ? null : input.intervalMinutes().intValueExact(), java.sql.Types.INTEGER).update();
         return settings(id);
     }
 
