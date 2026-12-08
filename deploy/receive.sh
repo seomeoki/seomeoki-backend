@@ -28,7 +28,7 @@ main() (
     chmod 755 "$staging"
   else
     local file
-    for file in app.jar compose.yaml Dockerfile nginx.conf update.sh receive.sh; do
+    for file in app.jar compose.yaml Dockerfile nginx.conf update.sh receive.sh backup.sh; do
       test -s "$staging/$file"
     done
   fi
