@@ -98,7 +98,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     Optional<Long> findAuthorId(Long id);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("update Post p set p.status = :deleted where p.author.id = :authorId and p.status <> :deleted")
+    @Query("update Post p set p.status = :deleted, p.deletedAt = CURRENT_TIMESTAMP where p.author.id = :authorId and p.status <> :deleted")
     int markAllDeletedByAuthor(Long authorId, PostStatus deleted);
 
     @Modifying

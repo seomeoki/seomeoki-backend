@@ -81,6 +81,9 @@ public class Post {
 
     private Instant removedByOwnerAt;
 
+    // 보유 기간 작업이 삭제 30일 뒤 영구 삭제할 때 기준으로 쓴다
+    private Instant deletedAt;
+
     private Long acceptedCommentId;
 
     @ManyToOne(fetch = FetchType.LAZY)
@@ -189,6 +192,7 @@ public class Post {
 
     public void delete() {
         this.status = PostStatus.DELETED;
+        this.deletedAt = Instant.now();
     }
 
     public void deleteByOwner(boolean hasPublishedComments) {
