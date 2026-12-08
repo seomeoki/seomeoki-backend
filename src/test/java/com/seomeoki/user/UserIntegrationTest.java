@@ -139,6 +139,26 @@ class UserIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.code").value("NICKNAME_TAKEN"));
     }
 
+    // 약관 버전과 만 14세 확인은 보낸 값만 저장하고 없어도 가입된다
+    @Test
+    void onboardingRecordsTermsVersionAndAgeWhenGiven() throws Exception {
+        Long withConsent = newUser();
+        mvc.perform(put("/api/v1/users/me/onboarding").with(login(withConsent)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nickname\":\"" + nickname() + "\",\"topicIds\":[],\"toolIds\":[],"
+                                + "\"agreed\":true,\"termsVersion\":\"2026-12-08\",\"ageConfirmed\":true}"))
+                .andExpect(status().isOk());
+        User saved = userRepository.findById(withConsent).orElseThrow();
+        assertThat(saved.getTermsVersion()).isEqualTo("2026-12-08");
+        assertThat(saved.getAgeConfirmed()).isTrue();
+
+        Long withoutConsent = newUser();
+        onboard(withoutConsent, nickname(), "[]", "[]").andExpect(status().isOk());
+        User plain = userRepository.findById(withoutConsent).orElseThrow();
+        assertThat(plain.getTermsVersion()).isNull();
+        assertThat(plain.getAgeConfirmed()).isNull();
+    }
+
     @Test
     void profileUpdateNeedsOnboarding() throws Exception {
         Long id = newUser();
