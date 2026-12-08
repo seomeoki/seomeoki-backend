@@ -19,5 +19,9 @@ public record OnboardingRequest(
         Set<@NotNull Long> toolIds,
         @NotNull(message = "약관에 동의해 주세요")
         @AssertTrue(message = "약관에 동의해 주세요")
-        Boolean agreed) {
+        Boolean agreed,
+        // 동의한 약관 버전과 만 14세 이상 확인. 프론트 배포 전까지는 선택
+        @Size(max = 32)
+        String termsVersion,
+        Boolean ageConfirmed) {
 }

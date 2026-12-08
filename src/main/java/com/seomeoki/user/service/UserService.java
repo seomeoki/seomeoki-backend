@@ -78,6 +78,7 @@ public class UserService {
         nameGuard.requireAvailable(request.nickname(), userId, null);
         user.onboard(request.nickname(), taxonomyService.activeTopics(request.topicIds()),
                 taxonomyService.activeTools(request.toolIds()));
+        user.recordConsent(request.termsVersion(), request.ageConfirmed());
         return profile(user, userId);
     }
 

@@ -52,6 +52,11 @@ public class User {
 
     private String restrictedReason;
 
+    // 가입 동의한 약관 버전과 만 14세 이상 확인
+    private String termsVersion;
+
+    private Boolean ageConfirmed;
+
     private Instant restrictedAt;
 
     private Instant withdrawnAt;
@@ -102,6 +107,16 @@ public class User {
         }
         if (agreedAt == null) {
             agreedAt = Instant.now();
+        }
+    }
+
+    // 보낸 값만 기록한다. 다시 동의하면 새 버전으로 바뀐다
+    public void recordConsent(String termsVersion, Boolean ageConfirmed) {
+        if (termsVersion != null) {
+            this.termsVersion = termsVersion;
+        }
+        if (ageConfirmed != null) {
+            this.ageConfirmed = ageConfirmed;
         }
     }
 
