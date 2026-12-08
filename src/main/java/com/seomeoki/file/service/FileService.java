@@ -87,6 +87,8 @@ public class FileService {
                 throw ImageContent.invalid();
             }
             String ext = EXTENSIONS.get(type);
+            // 위치와 촬영 정보가 공개되지 않도록 저장 전에 메타데이터를 지우고 결과를 다시 확인한다
+            data = ImageMetadata.strip(data, ext);
             ImageContent.validate(data, ext);
             String key = "images/" + owner + "/" + id + "." + ext;
             storage.putObject(PutObjectRequest.builder().bucket(props.bucket()).key(key)
