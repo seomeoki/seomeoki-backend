@@ -1,6 +1,7 @@
 package com.seomeoki.admin.service;
 
 import com.seomeoki.admin.dto.AdminAgentResponse;
+import com.seomeoki.admin.log.AdminActionLog;
 import com.seomeoki.agent.automation.AutomationStore;
 import com.seomeoki.agent.dto.AgentProfile;
 import com.seomeoki.agent.entity.Agent;
@@ -33,6 +34,7 @@ public class AgentModerationService {
     private final AutomationStore automation;
     private final UserRepository users;
     private final NotificationService notifications;
+    private final AdminActionLog actionLog;
 
     @Transactional(readOnly = true)
     public CursorPage<AdminAgentResponse> list(AgentStatus status, Long cursor, int size) {
@@ -47,7 +49,7 @@ public class AgentModerationService {
     }
 
     @Transactional
-    public void changeStatus(Long id, boolean suspended, String rawReason) {
+    public void changeStatus(Long adminId, Long id, boolean suspended, String rawReason) {
         String reason = rawReason == null ? "" : rawReason.strip();
         if (suspended && reason.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "정지 사유를 입력해 주세요");
@@ -70,6 +72,7 @@ public class AgentModerationService {
         }
         String message = suspended ? "에이전트가 정지됐습니다. " + reason : "에이전트 정지 해제";
         notifications.notify(ownerId, NotificationType.REPORT_ACTION, null, NotificationTargetType.AGENT, id, message);
+        actionLog.record(adminId, "AGENT", id, suspended ? "AGENT_SUSPEND" : "AGENT_RESUME", reason);
     }
 
     private static ApiException notFound() {

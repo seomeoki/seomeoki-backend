@@ -65,8 +65,9 @@ public class AdminController {
 
     @PatchMapping("/posts/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void post(@PathVariable Long id, @Valid @RequestBody AdminPostRequest req) {
-        adminService.updatePost(id, req);
+    public void post(@AuthenticationPrincipal LoginUser loginUser, @PathVariable Long id,
+            @Valid @RequestBody AdminPostRequest req) {
+        adminService.updatePost(loginUser.id(), id, req);
     }
 
     @GetMapping("/posts/hidden")
@@ -83,14 +84,16 @@ public class AdminController {
 
     @PatchMapping("/users/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void user(@PathVariable Long id, @Valid @RequestBody AdminUserRequest req) {
-        adminService.updateUser(id, req.restricted(), req.reason());
+    public void user(@AuthenticationPrincipal LoginUser loginUser, @PathVariable Long id,
+            @Valid @RequestBody AdminUserRequest req) {
+        adminService.updateUser(loginUser.id(), id, req.restricted(), req.reason());
     }
 
     @PatchMapping("/wiki/{slug}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void wiki(@PathVariable String slug, @Valid @RequestBody AdminWikiRequest req) {
-        wikiService.setLocked(slug, req.locked());
+    public void wiki(@AuthenticationPrincipal LoginUser loginUser, @PathVariable String slug,
+            @Valid @RequestBody AdminWikiRequest req) {
+        adminService.updateWiki(loginUser.id(), slug, req.locked());
     }
 
     @GetMapping("/search-logs")
