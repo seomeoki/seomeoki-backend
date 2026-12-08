@@ -120,6 +120,8 @@ public class FileService {
         if (!FILE_NAME.matcher(name).matches()) {
             return false;
         }
+        // 연결을 저장하는 트랜잭션이 끝날 때까지 보유 기간 정리가 이 이미지를 지우지 못하게 한다
+        lockImage(directory + name, true);
         try {
             storage.headObject(HeadObjectRequest.builder().bucket(props.bucket()).key(directory + name).build());
             return true;
@@ -131,6 +133,17 @@ public class FileService {
         } catch (SdkException e) {
             throw storageUnavailable(e);
         }
+    }
+
+    // 이미지 키마다 공유하는 트랜잭션 잠금. 연결하는 쪽은 공유, 지우는 쪽은 배타로 잡는다
+    public boolean lockImage(String key, boolean shared) {
+        if (shared) {
+            jdbc.sql("select pg_advisory_xact_lock_shared(hashtextextended(:key, 0))").param("key", key)
+                    .query().singleValue();
+            return true;
+        }
+        return Boolean.TRUE.equals(jdbc.sql("select pg_try_advisory_xact_lock(hashtextextended(:key, 0))")
+                .param("key", key).query(Boolean.class).single());
     }
 
     private static ApiException storageUnavailable(SdkException cause) {

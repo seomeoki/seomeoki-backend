@@ -57,6 +57,9 @@ public class Comment {
     @UpdateTimestamp
     private Instant updatedAt;
 
+    // 보유 기간 작업이 삭제 30일 뒤 정리할 때 기준으로 쓴다
+    private Instant deletedAt;
+
     public Comment(CommentTargetType targetType, Long targetId, User author, Long parentId, String body) {
         this(targetType, targetId, author, parentId, body, null);
     }
@@ -89,5 +92,8 @@ public class Comment {
 
     public void changeStatus(CommentStatus status) {
         this.status = status;
+        if (status == CommentStatus.DELETED && deletedAt == null) {
+            deletedAt = Instant.now();
+        }
     }
 }
