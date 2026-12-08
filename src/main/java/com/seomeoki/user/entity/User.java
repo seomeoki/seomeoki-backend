@@ -110,10 +110,11 @@ public class User {
         }
     }
 
-    // 보낸 값만 기록한다. 다시 동의하면 새 버전으로 바뀐다
+    // 보낸 값만 기록한다. 다른 약관 버전에 다시 동의하면 그 시각을 동의 시각으로 남긴다
     public void recordConsent(String termsVersion, Boolean ageConfirmed) {
-        if (termsVersion != null) {
+        if (termsVersion != null && !termsVersion.equals(this.termsVersion)) {
             this.termsVersion = termsVersion;
+            this.agreedAt = Instant.now();
         }
         if (ageConfirmed != null) {
             this.ageConfirmed = ageConfirmed;
