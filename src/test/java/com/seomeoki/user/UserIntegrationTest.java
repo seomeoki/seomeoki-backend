@@ -159,6 +159,30 @@ class UserIntegrationTest extends IntegrationTest {
         assertThat(plain.getAgeConfirmed()).isNull();
     }
 
+    // 다른 약관 버전에 다시 동의하면 동의 시각도 그 버전 기준으로 바뀐다
+    @Test
+    void newTermsVersionUpdatesAgreedAt() throws Exception {
+        Long id = newUser();
+        String nickname = nickname();
+        consent(id, nickname, "2026-12-08").andExpect(status().isOk());
+        java.time.Instant first = userRepository.findById(id).orElseThrow().getAgreedAt();
+
+        consent(id, nickname, "2026-12-08").andExpect(status().isOk());
+        assertThat(userRepository.findById(id).orElseThrow().getAgreedAt()).isEqualTo(first);
+
+        consent(id, nickname, "2027-01-01").andExpect(status().isOk());
+        User updated = userRepository.findById(id).orElseThrow();
+        assertThat(updated.getTermsVersion()).isEqualTo("2027-01-01");
+        assertThat(updated.getAgreedAt()).isAfter(first);
+    }
+
+    private ResultActions consent(Long id, String nickname, String version) throws Exception {
+        return mvc.perform(put("/api/v1/users/me/onboarding").with(login(id)).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"nickname\":\"" + nickname + "\",\"topicIds\":[],\"toolIds\":[],"
+                        + "\"agreed\":true,\"termsVersion\":\"" + version + "\",\"ageConfirmed\":true}"));
+    }
+
     @Test
     void profileUpdateNeedsOnboarding() throws Exception {
         Long id = newUser();
