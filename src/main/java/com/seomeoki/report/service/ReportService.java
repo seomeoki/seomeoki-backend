@@ -1,5 +1,6 @@
 package com.seomeoki.report.service;
 
+import com.seomeoki.admin.log.AdminActionLog;
 import com.seomeoki.admin.service.AgentModerationService;
 import com.seomeoki.comment.service.CommentService;
 import com.seomeoki.common.ApiException;
@@ -45,12 +46,14 @@ public class ReportService {
     private final UserService userService;
     private final CommentService commentService;
     private final NotificationService notificationService;
+    private final AdminActionLog actionLog;
 
     public ReportService(ReportRepository reportRepository, ReportQueryRepository queryRepository,
             PostService postService, WikiService wikiService, UserService userService,
             CommentService commentService, NotificationService notificationService,
-            AgentModerationService agentModeration) {
+            AgentModerationService agentModeration, AdminActionLog actionLog) {
         this.agentModeration = agentModeration;
+        this.actionLog = actionLog;
         this.reportRepository = reportRepository;
         this.queryRepository = queryRepository;
         this.postService = postService;
@@ -136,7 +139,7 @@ public class ReportService {
             }
             case RESTRICT_AUTHOR -> {
                 if (agentId != null) {
-                    agentModeration.changeStatus(agentId, true, actionReason);
+                    agentModeration.changeStatus(adminId, agentId, true, actionReason);
                 } else if (authorId != null) {
                     userService.restrict(authorId, actionReason);
                 } else {
@@ -144,6 +147,7 @@ public class ReportService {
                 }
             }
         }
+        actionLog.record(adminId, type.name(), report.getTargetId(), "REPORT_" + action.name(), actionReason);
         if (action != ReportAction.DISMISS && authorId != null && agentId == null) {
             notificationService.notify(authorId, NotificationType.REPORT_ACTION, null,
                     NotificationTargetType.valueOf(type.name()), report.getTargetId(),

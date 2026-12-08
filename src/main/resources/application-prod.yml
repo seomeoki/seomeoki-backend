@@ -29,3 +29,7 @@ springdoc:
     enabled: false
   swagger-ui:
     enabled: false
+# 보유 기간 삭제를 운영에서 켠다. 2026-12-08 사용자가 보유 기간 기본값을 승인함
+app:
+  retention:
+    enabled: true
