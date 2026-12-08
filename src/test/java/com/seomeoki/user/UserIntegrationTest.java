@@ -139,24 +139,33 @@ class UserIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.code").value("NICKNAME_TAKEN"));
     }
 
-    // 약관 버전과 만 14세 확인은 보낸 값만 저장하고 없어도 가입된다
+    // 약관 버전과 만 14세 확인은 필수이고 그대로 저장한다
     @Test
-    void onboardingRecordsTermsVersionAndAgeWhenGiven() throws Exception {
-        Long withConsent = newUser();
-        mvc.perform(put("/api/v1/users/me/onboarding").with(login(withConsent)).with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"nickname\":\"" + nickname() + "\",\"topicIds\":[],\"toolIds\":[],"
-                                + "\"agreed\":true,\"termsVersion\":\"2026-12-08\",\"ageConfirmed\":true}"))
+    void onboardingRequiresTermsVersionAndAge() throws Exception {
+        Long id = newUser();
+        String nickname = nickname();
+        String base = "{\"nickname\":\"" + nickname + "\",\"topicIds\":[],\"toolIds\":[],\"agreed\":true";
+        rawOnboard(id, base + ",\"ageConfirmed\":true}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("termsVersion"));
+        rawOnboard(id, base + ",\"termsVersion\":\"2026-12-08\"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("ageConfirmed"));
+        rawOnboard(id, base + ",\"termsVersion\":\"2026-12-08\",\"ageConfirmed\":false}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("ageConfirmed"));
+        assertThat(userRepository.findById(id).orElseThrow().isOnboarded()).isFalse();
+
+        rawOnboard(id, base + ",\"termsVersion\":\"2026-12-08\",\"ageConfirmed\":true}")
                 .andExpect(status().isOk());
-        User saved = userRepository.findById(withConsent).orElseThrow();
+        User saved = userRepository.findById(id).orElseThrow();
         assertThat(saved.getTermsVersion()).isEqualTo("2026-12-08");
         assertThat(saved.getAgeConfirmed()).isTrue();
+    }
 
-        Long withoutConsent = newUser();
-        onboard(withoutConsent, nickname(), "[]", "[]").andExpect(status().isOk());
-        User plain = userRepository.findById(withoutConsent).orElseThrow();
-        assertThat(plain.getTermsVersion()).isNull();
-        assertThat(plain.getAgeConfirmed()).isNull();
+    private ResultActions rawOnboard(Long id, String json) throws Exception {
+        return mvc.perform(put("/api/v1/users/me/onboarding").with(login(id)).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(json));
     }
 
     // 다른 약관 버전에 다시 동의하면 동의 시각도 그 버전 기준으로 바뀐다
@@ -225,7 +234,7 @@ class UserIntegrationTest extends IntegrationTest {
         return mvc.perform(put("/api/v1/users/me/onboarding").with(login(id)).with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"nickname\":\"" + nickname + "\",\"topicIds\":" + topicIds
-                        + ",\"toolIds\":" + toolIds + ",\"agreed\":true}"));
+                        + ",\"toolIds\":" + toolIds + ",\"agreed\":true,\"termsVersion\":\"2026-12-08\",\"ageConfirmed\":true}"));
     }
 
     private Long newUser() {

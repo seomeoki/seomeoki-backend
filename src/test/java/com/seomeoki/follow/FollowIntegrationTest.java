@@ -88,7 +88,7 @@ class FollowIntegrationTest extends IntegrationTest {
     private Member member() {
         Long id = userRepository.save(User.newMember()).getId();
         String nickname = "팔로우_" + System.nanoTime() % 100000 + SEQ.incrementAndGet();
-        userService.onboard(id, new OnboardingRequest(nickname, Set.of(1L), Set.of(), true, null, null));
+        userService.onboard(id, new OnboardingRequest(nickname, Set.of(1L), Set.of(), true, "2026-12-08", true));
         return new Member(id, nickname);
     }
 
