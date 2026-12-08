@@ -31,6 +31,51 @@ class ImageMetadataTest {
     }
 
     @Test
+    void jpegLosesMetadataAfterScanAndTrailingBytes() throws Exception {
+        byte[] plain = encode("jpg");
+        int eoi = plain.length - 2;
+        byte[] dirty = concat(slice(plain, 0, eoi), segment(0xe1, "Exif\0\0" + SECRET), segment(0xfe, SECRET),
+                slice(plain, eoi, plain.length), bytes(SECRET));
+
+        byte[] clean = ImageMetadata.strip(dirty, "jpg");
+
+        assertThat(text(clean)).doesNotContain(SECRET);
+        assertThat(clean).isEqualTo(plain);
+        ImageContent.validate(clean, "jpg");
+    }
+
+    @Test
+    void orientationSurvivesAsOnlyExifTag() throws Exception {
+        byte[] tiff = ByteBuffer.allocate(44).order(ByteOrder.BIG_ENDIAN).put(bytes("MM")).putShort((short) 42)
+                .putInt(8).putShort((short) 2)
+                .putShort((short) 0x010f).putShort((short) 2).putInt(4).put(bytes("Cam\0"))
+                .putShort((short) 0x0112).putShort((short) 3).putInt(1).putShort((short) 6).putShort((short) 0)
+                .putInt(0).array();
+        byte[] jpg = encode("jpg");
+        byte[] dirtyJpg = concat(slice(jpg, 0, 2), segment(0xe1, "Exif\0\0" + text(tiff)), slice(jpg, 2, jpg.length));
+        byte[] cleanJpg = ImageMetadata.strip(dirtyJpg, "jpg");
+        assertThat(text(cleanJpg)).doesNotContain("Cam");
+        int app1 = text(cleanJpg).indexOf("Exif\0\0");
+        assertThat(app1).isPositive();
+        assertThat(ImageMetadata.orientation(slice(cleanJpg, app1 + 6, cleanJpg.length))).isEqualTo(6);
+        ImageContent.validate(cleanJpg, "jpg");
+
+        byte[] png = encode("png");
+        int iend = png.length - 12;
+        byte[] cleanPng = ImageMetadata.strip(concat(slice(png, 0, iend), chunk("eXIf", text(tiff)),
+                slice(png, iend, png.length)), "png");
+        assertThat(text(cleanPng)).doesNotContain("Cam").contains("eXIf");
+        ImageContent.validate(cleanPng, "png");
+
+        byte[] vp8x = new byte[10];
+        vp8x[0] = 0x08;
+        byte[] cleanWebp = ImageMetadata.strip(riff(chunkLe("VP8X", vp8x), chunkLe("EXIF", tiff)), "webp");
+        assertThat(text(cleanWebp)).doesNotContain("Cam").contains("EXIF");
+        assertThat(cleanWebp[20] & 0x08).isEqualTo(0x08);
+        assertThat(ImageMetadata.orientation(slice(cleanWebp, 38, cleanWebp.length))).isEqualTo(6);
+    }
+
+    @Test
     void pngLosesTextAndExifChunks() throws Exception {
         byte[] plain = encode("png");
         int iend = plain.length - 12;
