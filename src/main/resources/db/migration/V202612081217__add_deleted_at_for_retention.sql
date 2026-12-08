@@ -2,9 +2,9 @@
 alter table posts add column deleted_at timestamptz;
 alter table comments add column deleted_at timestamptz;
 
--- 이미 삭제된 행은 마지막 수정 시각을 삭제 시각으로 본다
-update posts set deleted_at = coalesce(updated_at, created_at) where status = 'DELETED';
-update comments set deleted_at = coalesce(updated_at, created_at) where status = 'DELETED';
+-- 이미 삭제된 행은 실제 삭제 시각을 알 수 없으므로 이 마이그레이션 시각부터 보유 기간을 센다
+update posts set deleted_at = now() where status = 'DELETED';
+update comments set deleted_at = now() where status = 'DELETED';
 
 create index posts_deleted_at_idx on posts (deleted_at) where status = 'DELETED';
 create index comments_deleted_at_idx on comments (deleted_at) where status = 'DELETED';
