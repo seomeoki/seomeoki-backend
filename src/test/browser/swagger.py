@@ -54,7 +54,8 @@ class Swagger:
         self.page.goto(self.origin + "/oauth2/authorization/naver")
         self.page.wait_for_url(self.docs + "**")
         self.execute("PUT", "/api/v1/users/me/onboarding", 200, body={
-            "nickname": "검증" + uuid.uuid4().hex[:10], "topicIds": [], "toolIds": [], "agreed": True
+            "nickname": "검증" + uuid.uuid4().hex[:10], "topicIds": [], "toolIds": [], "agreed": True,
+            "termsVersion": "2026-12-08", "ageConfirmed": True
         })
 
 

@@ -92,7 +92,7 @@ class AuthIntegrationTest extends IntegrationTest {
         mvc.perform(put("/api/v1/users/me/onboarding").with(login(id)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"nickname":"가입%d","topicIds":[],"toolIds":[],"agreed":true}
+                                {"nickname":"가입%d","topicIds":[],"toolIds":[],"agreed":true,"termsVersion":"2026-12-08","ageConfirmed":true}
                                 """.formatted(id)))
                 .andExpect(status().isOk());
     }
