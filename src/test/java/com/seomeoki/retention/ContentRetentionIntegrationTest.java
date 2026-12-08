@@ -195,6 +195,27 @@ class ContentRetentionIntegrationTest extends IntegrationTest {
         }
     }
 
+    @Test
+    void accountThatFinishedOnboardingAfterListingIsKept() {
+        Long late = userRepository.save(User.newMember()).getId();
+        jdbc.sql("update users set created_at = now() - interval '31 days' where id = ?").param(late).update();
+        jdbc.sql("update users set nickname = ?, onboarded_at = now() where id = ?")
+                .params("늦은온보딩" + late, late).update();
+
+        assertThat(retention.deleteUnonboardedUser(late, Instant.now().minus(Duration.ofDays(30)))).isFalse();
+        assertThat(count("users where id = " + late)).isEqualTo(1);
+    }
+
+    @Test
+    void imageAttachedAfterListingIsKept() throws Exception {
+        Long a = member();
+        String key = "images/" + a + "/" + UUID.randomUUID() + ".png";
+        jdbc.sql("update users set profile_image_url = ? where id = ?").params("http://x/seomeoki/" + key, a).update();
+
+        assertThat(retention.deleteIfUnused(key)).isFalse();
+        verify(storage, never()).deleteObject(DeleteObjectRequest.builder().bucket("seomeoki").key(key).build());
+    }
+
     private static S3Object object(String key, Instant modified) {
         return S3Object.builder().key(key).lastModified(modified).build();
     }
