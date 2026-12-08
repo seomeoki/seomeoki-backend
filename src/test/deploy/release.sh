@@ -41,6 +41,10 @@ case "$*" in
 esac
 SH
 printf '#!/bin/sh\nexit 0\n' > "$fixture/bin/sleep"
+cat > "$fixture/bin/crontab" <<'SH'
+#!/usr/bin/env bash
+if [[ ${1:-} == -l ]]; then cat "$SEOMEOKI_ROOT/crontab" 2>/dev/null; else cat > "$SEOMEOKI_ROOT/crontab"; fi
+SH
 chmod +x "$fixture"/bin/*
 
 web() {
@@ -69,7 +73,7 @@ test "$(cat "$fixture/web/current/index.html")" = second
 
 for sha in "$old" "$new"; do
   mkdir -p "$fixture/api/releases/$sha"
-  cp "$repo"/deploy/{receive.sh,update.sh,compose.yaml,nginx.conf} "$fixture/api/releases/$sha/"
+  cp "$repo"/deploy/{receive.sh,update.sh,compose.yaml,nginx.conf,backup.sh} "$fixture/api/releases/$sha/"
 done
 printf 'STORAGE_ACCESS_KEY=fixture\nSTORAGE_SECRET_KEY=fixture\n' > "$fixture/.env"
 echo "$old" > "$fixture/api-sha"
@@ -78,13 +82,14 @@ for failure in api_start api_health bucket; do
   test "$(cat "$fixture/api-sha")" = "$old"
   test "$(cat "$fixture/running")" = "$old"
 done
+test ! -e "$fixture/crontab"
 bash "$fixture/api/releases/$new/update.sh" "$new"
 test "$(cat "$fixture/api-sha")" = "$new"
 
 # 같은 커밋의 재빌드는 기존 운영 파일을 보존한다
 third=$(printf '%040d' 3)
 mkdir -p "$fixture/apibundle"
-cp "$repo"/deploy/{receive.sh,update.sh,compose.yaml,nginx.conf,Dockerfile} "$fixture/apibundle/"
+cp "$repo"/deploy/{receive.sh,update.sh,compose.yaml,nginx.conf,Dockerfile,backup.sh} "$fixture/apibundle/"
 api() {
   tar -cz -C "$fixture/apibundle" . | SSH_ORIGINAL_COMMAND="$1" bash "$fixture/receive.sh" api
 }
@@ -100,3 +105,7 @@ if api "$third"; then exit 1; fi
 test "$(cat "$fixture/api/releases/$third/app.jar")" = jar1
 cmp "$fixture/api/releases/$third/compose.yaml" "$repo/deploy/compose.yaml"
 test "$(cat "$fixture/api-sha")" = "$third"
+
+# 백업 예약은 배포를 반복해도 한 줄만 남는다
+test -x "$fixture/backup.sh"
+test "$(grep -c seomeoki-backup "$fixture/crontab")" = 1

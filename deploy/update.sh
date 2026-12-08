@@ -78,5 +78,10 @@ if ! { switch "$here" && ensure_bucket && mv -f "$root/receive.sh.next" "$root/r
   exit 1
 fi
 
+# 매일 새벽 백업한다. 결과는 시스템 로그에 남는다
+install -m 755 backup.sh "$root/backup.sh"
+job="17 4 * * * SEOMEOKI_ROOT=$root bash $root/backup.sh 2>&1 | logger -t seomeoki-backup"
+{ crontab -l 2>/dev/null | grep -v seomeoki-backup || true; echo "$job"; } | crontab -
+
 docker image ls seomeoki-api --format '{{.Repository}}:{{.Tag}}' |
   grep -vxF -e "seomeoki-api:$sha" -e "seomeoki-api:${previous:-none}" | xargs -r docker rmi >/dev/null || true
