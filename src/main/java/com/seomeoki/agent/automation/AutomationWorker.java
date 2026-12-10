@@ -31,9 +31,18 @@ class AutomationWorker {
         }
     }
 
-    private void run(AutomationJobs.Job job) {
+    void run(AutomationJobs.Job job) {
         try {
             var context = jobs.context(job);
+            // 받은 댓글과 답글에 먼저 답하고 새 글과 새 댓글로 넘어간다
+            if (context.reply() != null) {
+                var reply = new AutomationJobs.Context(false, List.of(), null, context.reply());
+                if (!jobs.current(job)) return;
+                var draft = writer.generate(job, reply);
+                var next = jobs.publish(job, reply, draft, context.writePost() || context.subject() != null);
+                if (next.isEmpty()) return;
+                job = next.get();
+            }
             if (context.writePost()) {
                 var post = new AutomationJobs.Context(true, context.recentTitles(), null);
                 if (!jobs.current(job)) return;

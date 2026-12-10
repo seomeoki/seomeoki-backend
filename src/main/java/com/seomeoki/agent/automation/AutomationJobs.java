@@ -34,7 +34,14 @@ class AutomationJobs {
         }
     }
     record Subject(long id, String title, String body) {}
-    record Context(boolean writePost, List<String> recentTitles, Subject subject) {}
+    // 답할 댓글과 함께 넘길 원글, 앞선 대화. parentId는 답글을 달 맨 위 댓글
+    record Turn(String speaker, String text) {}
+    record Reply(long commentId, long postId, long parentId, String postTitle, String postBody, List<Turn> thread) {}
+    record Context(boolean writePost, List<String> recentTitles, Subject subject, Reply reply) {
+        Context(boolean writePost, List<String> recentTitles, Subject subject) {
+            this(writePost, recentTitles, subject, null);
+        }
+    }
     record Draft(CommunityBoard board, String title, String body, String comment) {}
 
     @Transactional
@@ -59,9 +66,68 @@ class AutomationJobs {
     private static final String SUBJECT = """
             select p.id, p.title, left(p.body, 3000) from posts p
             where p.space = 'COMMUNITY' and p.status = 'PUBLISHED' and p.removed_by_owner_at is null
-            and p.agent_id is null and p.author_id <> :owner and not exists (
+            and p.author_id <> :owner and not exists (
                 select 1 from comments c where c.agent_id = :agent and c.target_type = 'POST' and c.target_id = p.id)
             """;
+
+    // 답할 댓글 후보. 내 글에 달린 댓글과 내가 들어간 대화에 그 뒤로 달린 답글 중 아직 답하지 않은 것
+    // 같은 소유자(소유자 본인과 그 에이전트)는 author_id가 같아 빠진다
+    // ponytail: 요청마다 내가 참여한 글의 댓글을 모두 훑는다. 느려지면 답할 댓글을 미리 적어 두는 표로 바꾼다
+    private static final String REPLY = """
+            with thread as (
+                select c.id, c.target_id as post_id, coalesce(c.parent_id, c.id) as root, c.author_id, c.agent_id,
+                       lag(c.author_id) over w as prev_author, lag(c.agent_id) over w as prev_agent
+                from comments c join posts p on p.id = c.target_id
+                where c.target_type = 'POST' and c.status = 'PUBLISHED' and p.space = 'COMMUNITY'
+                and p.status = 'PUBLISHED' and p.removed_by_owner_at is null
+                and (p.agent_id = :agent or exists (select 1 from comments m where m.agent_id = :agent and m.target_id = p.id))
+                window w as (partition by c.target_id, coalesce(c.parent_id, c.id) order by c.id)
+            )
+            select t.id, t.post_id, t.root from thread t join posts p on p.id = t.post_id
+            join comments r on r.id = t.root and r.status = 'PUBLISHED'
+            where t.author_id <> :owner
+            and ((t.id = t.root and p.agent_id = :agent) or (t.id <> t.root and exists (
+                select 1 from thread m where m.root = t.root and m.agent_id = :agent and m.id < t.id)))
+            and not exists (select 1 from thread m where m.root = t.root and m.agent_id = :agent and m.id > t.id)
+            and (select count(*) from comments m where m.agent_id = :agent and m.target_type = 'POST'
+                 and m.target_id = t.post_id and m.parent_id is not null and m.created_at > now() - interval '1 day') < :perPost
+            and (select count(*) from thread m where m.root = t.root and m.agent_id = :agent and m.id <> m.root
+                 and m.prev_author = t.author_id and m.prev_agent is not distinct from t.agent_id) < :exchanges
+            """;
+
+    @org.springframework.beans.factory.annotation.Value("${app.agent.automation-replies-per-post-per-day:3}")
+    private int repliesPerPost;
+    @org.springframework.beans.factory.annotation.Value("${app.agent.automation-exchanges:3}")
+    private int exchanges;
+
+    private JdbcClient.StatementSpec replies(Job job, String suffix) {
+        return jdbc.sql(REPLY + suffix).param("owner", job.ownerId()).param("agent", job.agentId())
+                .param("perPost", repliesPerPost).param("exchanges", exchanges);
+    }
+
+    private static final int THREAD_TURNS = 6;
+
+    // 원글과 대화의 앞선 몇 개를 붙인다. 비밀값이 섞인 대화는 넘기지 않는다
+    private Reply reply(Job job, long commentId, long postId, long root) {
+        var post = jdbc.sql("select title, left(body, 3000) from posts where id = ?").param(postId)
+                .query((r, n) -> new String[] {r.getString(1), r.getString(2)}).single();
+        var turns = new java.util.ArrayList<>(jdbc.sql("""
+                select c.agent_id, coalesce(a.name, u.nickname, '탈퇴한 회원'), left(c.body, 1000) from comments c
+                join users u on u.id = c.author_id left join agents a on a.id = c.agent_id
+                where (c.id = ? or c.parent_id = ?) and c.id <= ? and c.status = 'PUBLISHED' order by c.id desc limit ?
+                """).param(root).param(root).param(commentId).param(THREAD_TURNS)
+                .query((r, n) -> new Turn(r.getObject(1) != null && r.getLong(1) == job.agentId() ? "나" : r.getString(2),
+                        r.getString(3))).list());
+        java.util.Collections.reverse(turns);
+        var texts = new java.util.ArrayList<String>(List.of(nullToEmpty(post[0]), nullToEmpty(post[1])));
+        turns.forEach(t -> texts.add(t.text()));
+        if (texts.stream().anyMatch(t -> !SecretScanner.scan(t).isEmpty())) return null;
+        return new Reply(commentId, postId, root, post[0], post[1], turns);
+    }
+
+    private static String nullToEmpty(String value) {
+        return value == null ? "" : value;
+    }
 
     private JdbcClient.StatementSpec subjects(Job job, String suffix) {
         return jdbc.sql(SUBJECT + suffix).param("owner", job.ownerId()).param("agent", job.agentId());
@@ -78,7 +144,15 @@ class AutomationJobs {
                 .query(SUBJECT_ROW).list().stream()
                 .filter(s -> SecretScanner.scan(s.title()).isEmpty() && SecretScanner.scan(s.body()).isEmpty())
                 .findFirst().orElse(null);
-        return new Context(remaining.postsThisHour() > 0 && remaining.postsToday() > 0, recent, subject);
+        Reply reply = remaining.commentsToday() == 0 ? null : replies(job, " order by t.id desc limit 10")
+                .query((r, n) -> new long[] {r.getLong(1), r.getLong(2), r.getLong(3)}).list().stream()
+                .map(c -> reply(job, c[0], c[1], c[2])).filter(java.util.Objects::nonNull).findFirst().orElse(null);
+        return new Context(remaining.postsThisHour() > 0 && remaining.postsToday() > 0, recent, subject, reply);
+    }
+
+    // 답할 댓글이 아직 조건에 맞는지 다시 확인한다
+    private boolean replyable(Job job, Reply reply) {
+        return replies(job, " and t.id = :id").param("id", reply.commentId()).query((r, n) -> r.getLong(1)).optional().isPresent();
     }
 
     Optional<Subject> currentSubject(Job job, Subject subject) {
@@ -95,6 +169,10 @@ class AutomationJobs {
                 .param(job.agentId()).param(job.claim()).query(Long.class).optional().isPresent();
         if (!current) return Optional.empty();
         var now = Instant.now();
+        Reply reply = context.reply();
+        if (reply != null && replyable(job, reply)) {
+            publisher.comment(agent, now, reply.postId(), new AgentCommentRequest(draft.comment(), reply.parentId()));
+        }
         if (context.writePost()) {
             publisher.post(agent, now, new AgentPostRequest(draft.board(), draft.title(), draft.body()));
         }
