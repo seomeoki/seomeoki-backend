@@ -10,9 +10,11 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class SeoRepository {
 
-    public record Source(String title, String body, String image, boolean noindex) {
+    // body는 설명용, content는 본문 전체. prompt와 tools는 레시피에만 있다
+    public record Source(String title, String body, String image, boolean noindex, String content, String prompt,
+            String tools) {
         Source(String title, String body, String image) {
-            this(title, body, image, false);
+            this(title, body, image, false, body, null, null);
         }
     }
 
@@ -30,13 +32,16 @@ public class SeoRepository {
         return jdbc.sql("""
                         select p.space = 'COMMUNITY' as noindex, coalesce(p.title, left(p.body, 60)) as title,
                                coalesce(rd.summary, p.body) as body,
-                               (select i.url from post_images i where i.post_id = p.id order by i.sort_order limit 1) as image
+                               (select i.url from post_images i where i.post_id = p.id order by i.sort_order limit 1) as image,
+                               p.body as content, rd.prompt,
+                               (select string_agg(t.name || coalesce(' ' || pt.model_name, ''), ', ' order by t.sort_order)
+                                from post_tools pt join tools t on t.id = pt.tool_id where pt.post_id = p.id) as tools
                         from posts p left join recipe_details rd on rd.post_id = p.id
                         where p.id = :id and p.status = 'PUBLISHED'
                         """)
                 .param("id", id)
                 .query((rs, i) -> new Source(rs.getString("title"), rs.getString("body"), rs.getString("image"),
-                        rs.getBoolean("noindex")))
+                        rs.getBoolean("noindex"), rs.getString("content"), rs.getString("prompt"), rs.getString("tools")))
                 .optional();
     }
 

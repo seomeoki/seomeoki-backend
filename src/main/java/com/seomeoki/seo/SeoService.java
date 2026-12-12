@@ -18,6 +18,8 @@ public class SeoService {
 
     static final int DESCRIPTION_LENGTH = 150;
 
+    private static final String ROOT = "<div id=\"root\"></div>";
+
     private static final Pattern HOME_PREVIEW = Pattern.compile(
             "<!-- home-preview:start -->.*?<!-- home-preview:end -->", Pattern.DOTALL);
 
@@ -52,23 +54,61 @@ public class SeoService {
             return Optional.empty();
         }
         return seoRepository.post(postId)
-                .map(s -> s.noindex() ? PageMeta.unindexed()
-                        : new PageMeta(s.title(), describe(s.body()), s.image(), "/posts/" + postId));
+                .map(s -> s.noindex() ? PageMeta.unindexed() : postMeta(postId, s));
+    }
+
+    // 레시피는 사용한 도구와 모델, 프롬프트까지 본문에 넣어 검색어로 잡히게 한다
+    private PageMeta postMeta(long id, SeoRepository.Source s) {
+        String summary = describe(s.body());
+        String description = s.tools() == null ? summary : cut(s.tools() + " 프롬프트 레시피. " + summary);
+        StringBuilder html = new StringBuilder(heading(s.title()));
+        if (s.prompt() != null) {
+            html.append("<p>").append(esc(summary)).append("</p>\n");
+        }
+        if (s.tools() != null) {
+            html.append("<p>사용한 AI: ").append(esc(s.tools())).append("</p>\n");
+        }
+        if (s.prompt() != null) {
+            html.append("<h2>프롬프트</h2>\n<pre>").append(esc(s.prompt())).append("</pre>\n");
+        }
+        html.append(paragraphs(s.content()));
+        return new PageMeta(s.title(), description, s.image(), "/posts/" + id, html.toString());
     }
 
     public Optional<PageMeta> wiki(String slug) {
         return seoRepository.wiki(slug)
-                .map(s -> new PageMeta(s.title(), describe(s.body()), null, "/wiki/" + encode(slug)));
+                .map(s -> new PageMeta(s.title(), describe(s.body()), null, "/wiki/" + encode(slug),
+                        heading(s.title()) + paragraphs(s.body())));
     }
 
     public Optional<PageMeta> user(String nickname) {
         return seoRepository.user(nickname)
-                .map(s -> new PageMeta(s.title(), describe(s.body()), s.image(), "/users/" + encode(nickname)));
+                .map(s -> new PageMeta(s.title(), describe(s.body()), s.image(), "/users/" + encode(nickname),
+                        heading(s.title()) + paragraphs(s.body())));
     }
 
     public Optional<PageMeta> topic(String slug) {
         return seoRepository.topic(slug)
-                .map(s -> new PageMeta(s.title(), s.title() + " 주제의 레시피와 질문", null, "/topics/" + encode(slug)));
+                .map(s -> {
+                    String description = s.title() + " 주제의 AI 프롬프트 레시피와 질문";
+                    return new PageMeta(s.title(), description, null, "/topics/" + encode(slug),
+                            heading(s.title()) + "<p>" + esc(description) + "</p>\n");
+                });
+    }
+
+    private static String heading(String title) {
+        return "<h1>" + esc(title) + "</h1>\n";
+    }
+
+    // 빈 줄로 나눈 덩어리를 문단으로 만든다
+    static String paragraphs(String markdown) {
+        StringBuilder html = new StringBuilder();
+        for (String block : plain(markdown).split("\\n\\s*\\n")) {
+            if (!block.isBlank()) {
+                html.append("<p>").append(esc(block.trim())).append("</p>\n");
+            }
+        }
+        return html.toString();
     }
 
     // 프론트엔드 index.html의 head에 제목과 미리보기 메타 태그를 채운다. 찾지 못했으면 앱 화면만 반환한다
@@ -97,7 +137,9 @@ public class SeoService {
             tags.append("<meta property=\"og:image\" content=\"").append(esc(m.image())).append("\" />\n");
         }
         String withTitle = html.replaceFirst("(?is)<title>.*?</title>", "<title>" + java.util.regex.Matcher.quoteReplacement(title) + "</title>");
-        return addHeadTags(withTitle, tags);
+        // 스크립트 전에도 본문을 읽을 수 있게 앱 자리에 넣는다. 앱이 그려지면 화면이 바뀐다
+        String withContent = withTitle.replace(ROOT, "<div id=\"root\">" + m.content() + "</div>");
+        return addHeadTags(withContent, tags);
     }
 
     private static String addHeadTags(String html, CharSequence tags) {
@@ -135,18 +177,24 @@ public class SeoService {
 
     // Markdown 기호를 걷어 내고 한 줄로 줄인다
     static String describe(String markdown) {
+        return cut(plain(markdown).replaceAll("\\s+", " ").trim());
+    }
+
+    private static String cut(String text) {
+        return text.length() <= DESCRIPTION_LENGTH ? text : text.substring(0, DESCRIPTION_LENGTH);
+    }
+
+    // Markdown 기호만 걷어 내고 줄바꿈은 둔다
+    private static String plain(String markdown) {
         if (markdown == null || markdown.isBlank()) {
             return "";
         }
-        String text = markdown
+        return markdown
                 .replaceAll("(?s)```.*?```", " ")
                 .replaceAll("!\\[[^\\]]*]\\([^)]*\\)", " ")
                 .replaceAll("\\[([^\\]]*)]\\([^)]*\\)", "$1")
                 .replaceAll("(?m)^\\s*(#{1,6}|>|[-*+]|\\d+\\.)\\s+", "")
-                .replaceAll("[`*_~]", "")
-                .replaceAll("\\s+", " ")
-                .trim();
-        return text.length() <= DESCRIPTION_LENGTH ? text : text.substring(0, DESCRIPTION_LENGTH);
+                .replaceAll("[`*_~]", "");
     }
 
     private String index() {

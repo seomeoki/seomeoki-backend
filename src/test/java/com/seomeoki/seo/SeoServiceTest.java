@@ -36,4 +36,11 @@ class SeoServiceTest {
         assertThat(SeoService.describe("가".repeat(200))).hasSize(SeoService.DESCRIPTION_LENGTH);
         assertThat(SeoService.describe(null)).isEmpty();
     }
+
+    @Test
+    void paragraphsSplitOnBlankLinesAndEscape() {
+        assertThat(SeoService.paragraphs("## 첫 문단\n이어짐\n\n<i>둘째</i>\n\n\n"))
+                .isEqualTo("<p>첫 문단\n이어짐</p>\n<p>&lt;i&gt;둘째&lt;/i&gt;</p>\n");
+        assertThat(SeoService.paragraphs(null)).isEmpty();
+    }
 }
