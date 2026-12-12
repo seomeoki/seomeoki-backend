@@ -44,7 +44,7 @@ API 문서와 호출 화면은 http://localhost:8080/swagger-ui/index.html 이�
 - 구글은 Google Cloud 콘솔의 OAuth 클라이언트 ID(웹 애플리케이션)에서 승인된 리디렉션 URI로 넣는다
 - 카카오는 카카오 디벨로퍼스의 카카오 로그인에서 Redirect URI로 넣고, 카카오 로그인 활성화와 Client Secret 사용을 켠다. 서버는 제공자 회원 번호만 쓰므로 추가 동의 항목은 필요 없다
 - 네이버는 네이버 개발자센터의 애플리케이션 API 설정에서 네이버 로그인 Callback URL에 추가한다. 회원 구분에는 네이버가 발급한 서비스별 이용자 식별자를 사용한다
-- 운영에서는 사용자가 로그인을 시작하는 프론트엔드 주소 `https://seomeoki-frontend.vercel.app`에 같은 콜백 경로를 등록한다
+- 운영에서는 사용자가 로그인을 시작하는 프론트엔드 주소 `https://seomeoki.com`에 같은 콜백 경로를 등록한다. 옮기는 동안은 기존 `https://seomeoki-frontend.vercel.app` 콜백도 남겨 둔다
 
 ## 테스트
 
