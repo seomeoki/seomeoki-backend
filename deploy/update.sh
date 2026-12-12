@@ -57,7 +57,7 @@ chmod 600 "$root/s3.json"
 cat > "$root/s3.json" <<JSON
 {"identities": [
   {"name": "app", "credentials": [{"accessKey": "$STORAGE_ACCESS_KEY", "secretKey": "$STORAGE_SECRET_KEY"}],
-   "actions": ["Read:seomeoki", "Write:seomeoki"]},
+   "actions": ["Read:seomeoki", "Write:seomeoki", "List:seomeoki"]},
   {"name": "anonymous", "actions": ["Read:seomeoki"]}
 ]}
 JSON
