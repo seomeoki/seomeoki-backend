@@ -43,7 +43,8 @@ class SeoIntegrationTest extends IntegrationTest {
                 .andExpect(content().string(containsString("<meta property=\"og:image\" content=\"https://img.test/a.png\" />")))
                 .andExpect(content().string(containsString("<link rel=\"canonical\" href=\"http://localhost:8080/posts/" + id + "\" />")))
                 .andExpect(content().string(not(containsString("<script>alert(1)"))))
-                .andExpect(content().string(containsString("<div id=\"root\"></div>")));
+                .andExpect(content().string(containsString("<div id=\"root\"><h1>&lt;script&gt;")))
+                .andExpect(content().string(containsString("<p>본문 첫 줄</p>")));
     }
 
     @Test
@@ -75,6 +76,18 @@ class SeoIntegrationTest extends IntegrationTest {
                 + " values (?, '한 줄 소개', 'BEGINNER', '프롬프트', now(), 'NORMAL')", id);
         mvc.perform(get("/posts/" + id))
                 .andExpect(content().string(containsString("<meta property=\"og:description\" content=\"한 줄 소개\" />")));
+
+        // 도구와 모델 이름은 설명과 본문에, 프롬프트는 본문에 들어간다
+        java.util.Map<String, Object> tool = jdbc.queryForMap("select id, name from tools where active limit 1");
+        jdbc.update("insert into post_tools (post_id, tool_id, model_name) values (?, ?, '모델 5')", id, tool.get("id"));
+        jdbc.update("update recipe_details set prompt = '<b>표를 만들어 줘</b>' where post_id = ?", id);
+        String used = tool.get("name") + " 모델 5";
+        mvc.perform(get("/posts/" + id))
+                .andExpect(content().string(containsString(
+                        "<meta name=\"description\" content=\"" + used + " 프롬프트 레시피. 한 줄 소개\" />")))
+                .andExpect(content().string(containsString("<p>사용한 AI: " + used + "</p>")))
+                .andExpect(content().string(containsString("<h2>프롬프트</h2>\n<pre>&lt;b&gt;표를 만들어 줘&lt;/b&gt;</pre>")))
+                .andExpect(content().string(containsString("<p>본문 앞부분</p>")));
     }
 
     @Test
@@ -99,7 +112,8 @@ class SeoIntegrationTest extends IntegrationTest {
                 doc, doc);
         mvc.perform(get("/wiki/" + slug))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("<meta property=\"og:description\" content=\"새 본문\" />")));
+                .andExpect(content().string(containsString("<meta property=\"og:description\" content=\"새 본문\" />")))
+                .andExpect(content().string(containsString("<h1>미리보기 문서</h1>\n<p>새 본문</p>")));
 
         String nickname = "seo" + UUID.randomUUID().toString().substring(0, 6);
         Long user = userRepository.save(User.newMember()).getId();
