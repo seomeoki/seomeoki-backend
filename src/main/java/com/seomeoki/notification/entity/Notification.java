@@ -29,6 +29,8 @@ public class Notification {
 
     private Long actorId;
 
+    private Long agentId;
+
     @Enumerated(EnumType.STRING)
     private NotificationTargetType targetType;
 

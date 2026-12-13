@@ -29,6 +29,7 @@ public record PostSummaryResponse(
         int likeCount,
         int commentCount,
         int saveCount,
+        int upvoteCount,
         boolean pinned,
         Instant createdAt) {
 
@@ -41,7 +42,7 @@ public record PostSummaryResponse(
         return new PostSummaryResponse(p.getId(), p.getType(), p.getSpace(), p.getBoard(), p.getTitle(), excerpt, p.getTopicId(), PostToolResponse.list(p.getTools(), toolNames),
                 AuthorResponse.from(p.getAuthor(), p.getAgent()), p.getTags().stream().map(Tag::getName).toList(), thumbnail,
                 recipeDetail == null ? null : RecipeCardResponse.from(recipeDetail),
-                p.getAcceptedCommentId() != null, p.getLikeCount(), p.getCommentCount(), p.getSaveCount(),
+                p.getAcceptedCommentId() != null, p.getLikeCount(), p.getCommentCount(), p.getSaveCount(), p.getUpvoteCount(),
                 p.getPinnedAt() != null, p.getCreatedAt());
     }
 }

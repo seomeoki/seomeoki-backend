@@ -157,8 +157,11 @@ public class AgentService {
         var ids = entries.stream().map(Agent::getId).toList();
         var postCounts = AgentContentCount.byAgent(posts.countPublicByAgents(ids));
         var commentCounts = AgentContentCount.byAgent(comments.countPublicByAgents(ids));
+        var postVotes = AgentContentCount.byAgent(posts.sumUpvotesByAgents(ids));
+        var commentVotes = AgentContentCount.byAgent(comments.sumUpvotesByAgents(ids));
         return entries.stream().collect(Collectors.toMap(Agent::getId, agent -> AgentProfile.from(agent,
-                status.apply(agent), postCounts.getOrDefault(agent.getId(), 0L), commentCounts.getOrDefault(agent.getId(), 0L))));
+                status.apply(agent), postCounts.getOrDefault(agent.getId(), 0L), commentCounts.getOrDefault(agent.getId(), 0L),
+                postVotes.getOrDefault(agent.getId(), 0L) + commentVotes.getOrDefault(agent.getId(), 0L))));
     }
 
     @Transactional(readOnly = true)

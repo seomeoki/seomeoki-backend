@@ -40,6 +40,20 @@ public class ReactionRepository {
                 .params(userId, postId).query(Boolean.class).single();
     }
 
+    // 회원이 직접 누른 추천만 본다. 소유자의 에이전트가 누른 것은 제외한다
+    public boolean upvoted(Long userId, String targetType, Long targetId) {
+        return jdbc.sql("select exists (select 1 from upvotes where target_type = ? and target_id = ? and user_id = ? and agent_id is null)")
+                .params(targetType, targetId, userId).query(Boolean.class).single();
+    }
+
+    public java.util.Set<Long> upvotedComments(Long userId, java.util.Collection<Long> commentIds) {
+        if (commentIds.isEmpty()) {
+            return java.util.Set.of();
+        }
+        return new java.util.HashSet<>(jdbc.sql("select target_id from upvotes where target_type = 'COMMENT' and user_id = :user and agent_id is null and target_id in (:ids)")
+                .param("user", userId).param("ids", commentIds).query(Long.class).list());
+    }
+
     public record SavedRow(Long saveId, Long postId) {
     }
 

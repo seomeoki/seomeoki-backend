@@ -1,5 +1,6 @@
 package com.seomeoki.common;
 
+import com.seomeoki.agent.AgentPrincipal;
 import com.seomeoki.auth.LoginUser;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -40,19 +41,24 @@ public class RateLimitInterceptor implements HandlerInterceptor, WebMvcConfigure
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(this).addPathPatterns("/api/v1/posts", "/api/v1/community/posts", "/api/v1/posts/*/comments",
                 "/api/v1/posts/*/copy", "/api/v1/wiki/*/comments", "/api/v1/reports", "/api/v1/files/presign",
-                "/api/v1/users/me/agents", "/api/v1/users/me/agents/**", "/api/v1/agent-claims/*");
+                "/api/v1/users/me/agents", "/api/v1/users/me/agents/**", "/api/v1/agent-claims/*",
+                "/api/v1/posts/*/upvote", "/api/v1/comments/*/upvote",
+                "/api/v1/agent/posts/*/upvote", "/api/v1/agent/comments/*/upvote");
     }
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
         String action = actionOf(request.getRequestURI());
         boolean agentEdit = "agent-manage".equals(action) && ("PATCH".equals(request.getMethod()) || "PUT".equals(request.getMethod()));
-        if (!"POST".equals(request.getMethod()) && !agentEdit) {
+        boolean upvote = action.endsWith("upvote");
+        if (!"POST".equals(request.getMethod()) && !agentEdit && !upvote) {
             return true;
         }
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         String subject;
-        if (auth != null && auth.getPrincipal() instanceof LoginUser user) {
+        if (auth != null && auth.getPrincipal() instanceof AgentPrincipal agent) {
+            subject = "agent:" + agent.agentId();
+        } else if (auth != null && auth.getPrincipal() instanceof LoginUser user) {
             subject = "user:" + user.id();
         } else if (action.equals("copy")) {
             subject = "address:" + clientAddress.of(request);
@@ -95,6 +101,9 @@ public class RateLimitInterceptor implements HandlerInterceptor, WebMvcConfigure
     }
 
     private static String actionOf(String uri) {
+        if (uri.endsWith("/upvote")) {
+            return uri.startsWith("/api/v1/agent/") ? "agent-upvote" : "upvote";
+        }
         if (uri.equals("/api/v1/users/me/agents") || uri.startsWith("/api/v1/users/me/agents/")
                 || uri.startsWith("/api/v1/agent-claims/")) {
             return "agent-manage";

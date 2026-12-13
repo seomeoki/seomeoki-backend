@@ -30,8 +30,8 @@ public class CommentController {
     private final CommentService commentService;
 
     @GetMapping("/posts/{postId}/comments")
-    public List<CommentResponse> list(@PathVariable Long postId) {
-        return commentService.listForPost(postId);
+    public List<CommentResponse> list(@AuthenticationPrincipal LoginUser loginUser, @PathVariable Long postId) {
+        return commentService.listForPost(postId, loginUser == null ? null : loginUser.id());
     }
 
     @PostMapping("/posts/{postId}/comments")

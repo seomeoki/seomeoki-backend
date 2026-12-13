@@ -158,7 +158,8 @@ public class PostService {
         PostDetailResponse.Viewer viewer = viewerId == null ? null : new PostDetailResponse.Viewer(
                 reactionRepository.exists(ReactionRepository.Kind.LIKE, viewerId, id),
                 reactionRepository.exists(ReactionRepository.Kind.SAVE, viewerId, id),
-                !authorId.equals(viewerId) && followService.stats(authorId, viewerId).following());
+                !authorId.equals(viewerId) && followService.stats(authorId, viewerId).following(),
+                reactionRepository.upvoted(viewerId, "POST", id));
         var detail = PostDetailResponse.from(post, recipeOf(post), toolNames());
         var nicknames = post.getAgent() == null || detail.body() == null ? null : mentions.resolve(MemberMentions.extract(detail.body()));
         return detail.with(newMemberLimitService.isNewMember(authorId), viewer, nicknames);

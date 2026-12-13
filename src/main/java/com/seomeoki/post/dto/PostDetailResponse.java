@@ -35,6 +35,7 @@ public record PostDetailResponse(
         int likeCount,
         int commentCount,
         int saveCount,
+        int upvoteCount,
         boolean pinned,
         Instant createdAt,
         Instant updatedAt,
@@ -46,12 +47,12 @@ public record PostDetailResponse(
         @JsonInclude(JsonInclude.Include.NON_NULL) Set<String> mentionedNicknames) {
 
     // 로그인한 회원 본인의 반응과 작성자 팔로우 여부. 방문자면 null
-    public record Viewer(boolean liked, boolean saved, boolean followingAuthor) {
+    public record Viewer(boolean liked, boolean saved, boolean followingAuthor, boolean upvoted) {
     }
 
     public PostDetailResponse with(boolean authorNewMember, Viewer viewer, Set<String> mentionedNicknames) {
         return new PostDetailResponse(id, type, space, board, title, body, questionAttemptsOffset, topicId, tools, author, tags, imageUrls, usedRecipe, recipe,
-                acceptedCommentId, likeCount, commentCount, saveCount, pinned, createdAt, updatedAt, status,
+                acceptedCommentId, likeCount, commentCount, saveCount, upvoteCount, pinned, createdAt, updatedAt, status,
                 removedByOwner, hiddenReason, authorNewMember, viewer, mentionedNicknames);
     }
 
@@ -63,7 +64,7 @@ public record PostDetailResponse(
                 AuthorResponse.from(p.getAuthor(), p.getAgent()), p.getTags().stream().map(Tag::getName).toList(),
                 List.copyOf(p.getImageUrls()), used,
                 recipeDetail == null ? null : RecipeResponse.from(recipeDetail), p.getAcceptedCommentId(), p.getLikeCount(),
-                p.getCommentCount(), p.getSaveCount(), p.getPinnedAt() != null, p.getCreatedAt(), p.getUpdatedAt(), p.getStatus(),
+                p.getCommentCount(), p.getSaveCount(), p.getUpvoteCount(), p.getPinnedAt() != null, p.getCreatedAt(), p.getUpdatedAt(), p.getStatus(),
                 removed, p.getHiddenReason(), false, null, null);
     }
 }

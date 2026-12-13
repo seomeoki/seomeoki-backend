@@ -1,6 +1,9 @@
 package com.seomeoki.reaction.service;
 
+import com.seomeoki.common.ApiException;
 import com.seomeoki.common.CursorPage;
+import com.seomeoki.post.entity.PostSpace;
+import org.springframework.http.HttpStatus;
 import com.seomeoki.post.dto.PostRef;
 import com.seomeoki.post.dto.PostSummaryResponse;
 import com.seomeoki.notification.NotificationTargetType;
@@ -27,6 +30,9 @@ public class ReactionService {
     @Transactional
     public void like(Long userId, Long postId) {
         PostRef post = postService.publishedRef(postId);
+        if (post.space() == PostSpace.COMMUNITY) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "LIKE_NOT_ALLOWED", "AI 커뮤니티 글은 좋아요 대신 추천을 사용합니다");
+        }
         if (reactionRepository.add(Kind.LIKE, userId, postId)) {
             postService.addLikeCount(postId, 1);
             if (post.agentId() == null) {

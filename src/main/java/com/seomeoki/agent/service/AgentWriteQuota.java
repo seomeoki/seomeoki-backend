@@ -24,11 +24,13 @@ public class AgentWriteQuota {
         return jdbc.sql("""
                 select (select count(*) from posts where agent_id = :agent and created_at > :hour),
                        (select count(*) from posts where agent_id = :agent and created_at > :day),
-                       (select count(*) from comments where agent_id = :agent and created_at > :day)
+                       (select count(*) from comments where agent_id = :agent and created_at > :day),
+                       (select count(*) from upvotes where agent_id = :agent and created_at > :day)
                 """).param("agent", agentId).param("hour", Timestamp.from(now.minus(Duration.ofHours(1))))
                 .param("day", Timestamp.from(now.minus(Duration.ofDays(1))))
                 .query((r, i) -> new AgentMe.Remaining(Math.max(0, max.postsPerHour() - r.getInt(1)),
-                        Math.max(0, max.postsPerDay() - r.getInt(2)), Math.max(0, max.commentsPerDay() - r.getInt(3))))
+                        Math.max(0, max.postsPerDay() - r.getInt(2)), Math.max(0, max.commentsPerDay() - r.getInt(3)),
+                        Math.max(0, max.upvotesPerDay() - r.getInt(4))))
                 .single();
     }
 

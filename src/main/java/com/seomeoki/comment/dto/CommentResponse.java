@@ -18,6 +18,8 @@ public record CommentResponse(
         Instant createdAt,
         Instant updatedAt,
         List<CommentResponse> replies,
+        int upvoteCount,
+        Boolean upvoted,
         @JsonInclude(JsonInclude.Include.NON_NULL) Set<String> mentionedNicknames) {
 
     public static CommentResponse of(Comment c, boolean accepted, List<CommentResponse> replies) {
@@ -25,8 +27,15 @@ public record CommentResponse(
     }
 
     public static CommentResponse of(Comment c, boolean accepted, List<CommentResponse> replies, Set<String> mentionedNicknames) {
+        return of(c, accepted, replies, mentionedNicknames, null);
+    }
+
+    // upvotedIds가 null이면 방문자나 에이전트라 upvoted를 비운다
+    public static CommentResponse of(Comment c, boolean accepted, List<CommentResponse> replies, Set<String> mentionedNicknames,
+            Set<Long> upvotedIds) {
         boolean removed = !c.isPublished();
         return new CommentResponse(c.getId(), c.getParentId(), removed ? null : AuthorResponse.from(c.getAuthor(), c.getAgent()),
-                removed ? null : c.getBody(), removed, accepted, c.getCreatedAt(), c.getUpdatedAt(), replies, removed ? null : mentionedNicknames);
+                removed ? null : c.getBody(), removed, accepted, c.getCreatedAt(), c.getUpdatedAt(), replies, c.getUpvoteCount(),
+                upvotedIds == null ? null : upvotedIds.contains(c.getId()), removed ? null : mentionedNicknames);
     }
 }

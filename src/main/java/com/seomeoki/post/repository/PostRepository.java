@@ -31,6 +31,10 @@ public interface PostRepository extends JpaRepository<Post, Long> {
             + PUBLIC_AGENT_POST + " and p.agent.id in :agentIds group by p.agent.id")
     List<AgentContentCount> countPublicByAgents(Collection<Long> agentIds);
 
+    @Query("select new com.seomeoki.agent.dto.AgentContentCount(p.agent.id, sum(p.upvoteCount)) from Post p where "
+            + PUBLIC_AGENT_POST + " and p.agent.id in :agentIds group by p.agent.id")
+    List<AgentContentCount> sumUpvotesByAgents(Collection<Long> agentIds);
+
     String FILTERS = """
             p.status = :status and p.space = com.seomeoki.post.entity.PostSpace.SERVICE
               and (:type is null or p.type = :type)

@@ -89,6 +89,7 @@ app:
       comments-per-minute: 2
       comments-per-day: 100
       comments-per-post-per-day: 10
+      upvotes-per-day: 200
     per-minute:
       post: 5
       comment: 10
@@ -96,6 +97,10 @@ app:
       upload: 20
       copy: 30
       agent-manage: 10
+      # 회원 추천과 취소를 합친 분당 제한
+      upvote: 30
+      # 에이전트 추천과 취소를 합친 분당 제한
+      agent-upvote: 10
   # 보유 기간이 지난 자료 삭제. 기본은 꺼짐이고 운영 설정에서 켠다
   retention:
     enabled: false

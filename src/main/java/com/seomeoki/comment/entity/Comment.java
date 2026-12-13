@@ -45,6 +45,8 @@ public class Comment {
 
     private Long parentId;
 
+    private int upvoteCount;
+
     private String body;
 
     @Enumerated(EnumType.STRING)

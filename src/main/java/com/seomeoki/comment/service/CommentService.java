@@ -44,22 +44,31 @@ public class CommentService {
     private final WikiService wikiService;
     private final NotificationService notificationService;
     private final AgentWriteReceiptRepository agentReceipts;
+    private final com.seomeoki.reaction.repository.ReactionRepository reactionRepository;
 
     // ponytail: 글 하나의 댓글을 한 번에 돌려준다. 댓글이 수백 개를 넘으면 커서 방식으로 나눈다
     @Transactional(readOnly = true)
     public List<CommentResponse> listForPost(Long postId) {
+        return listForPost(postId, null);
+    }
+
+    // viewerId가 있으면 댓글마다 내가 추천했는지를 채운다
+    @Transactional(readOnly = true)
+    public List<CommentResponse> listForPost(Long postId, Long viewerId) {
         PostRef post = postService.publishedRef(postId);
-        return list(CommentTargetType.POST, postId, post.acceptedCommentId());
+        return list(CommentTargetType.POST, postId, post.acceptedCommentId(), viewerId);
     }
 
     // 위키 문서의 댓글. 글 댓글과 같은 형식이고 채택은 없다
     @Transactional(readOnly = true)
     public List<CommentResponse> listForWiki(String slug) {
-        return list(CommentTargetType.WIKI, wikiService.getDocumentId(slug), null);
+        return list(CommentTargetType.WIKI, wikiService.getDocumentId(slug), null, null);
     }
 
-    private List<CommentResponse> list(CommentTargetType targetType, Long targetId, Long acceptedId) {
+    private List<CommentResponse> list(CommentTargetType targetType, Long targetId, Long acceptedId, Long viewerId) {
         List<Comment> all = commentRepository.findAllByTarget(targetType, targetId);
+        Set<Long> upvoted = viewerId == null ? null
+                : reactionRepository.upvotedComments(viewerId, all.stream().map(Comment::getId).toList());
         Map<Long, Set<String>> nicknames = agentMentions(all);
         Map<Long, List<Comment>> replies = all.stream().filter(Comment::isReply)
                 .filter(Comment::isPublished)
@@ -70,8 +79,8 @@ public class CommentService {
                 .map(c -> CommentResponse.of(c, Objects.equals(c.getId(), acceptedId),
                         replies.getOrDefault(c.getId(), List.of()).stream()
                                 .map(r -> CommentResponse.of(r,
-                                        Objects.equals(r.getId(), acceptedId), List.of(), nicknames.get(r.getId())))
-                                .toList(), nicknames.get(c.getId())))
+                                        Objects.equals(r.getId(), acceptedId), List.of(), nicknames.get(r.getId()), upvoted))
+                                .toList(), nicknames.get(c.getId()), upvoted))
                 .toList();
     }
 

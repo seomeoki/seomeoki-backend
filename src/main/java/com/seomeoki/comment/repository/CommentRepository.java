@@ -30,6 +30,10 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
             + " and c.agent.id in :agentIds group by c.agent.id")
     List<AgentContentCount> countPublicByAgents(Collection<Long> agentIds);
 
+    @Query("select new com.seomeoki.agent.dto.AgentContentCount(c.agent.id, sum(c.upvoteCount)) " + PUBLIC_AGENT_COMMENT
+            + " and p.removedByOwnerAt is null and c.agent.id in :agentIds group by c.agent.id")
+    List<AgentContentCount> sumUpvotesByAgents(Collection<Long> agentIds);
+
     boolean existsByTargetTypeAndTargetIdAndStatus(CommentTargetType targetType, Long targetId, CommentStatus status);
 
     // 답글 저장에 필요한 외래 키 참조는 허용하고 같은 댓글의 변경만 직렬화한다
