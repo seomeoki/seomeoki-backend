@@ -92,6 +92,8 @@ public class Post {
 
     private int likeCount;
 
+    private int upvoteCount;
+
     private int commentCount;
 
     private int saveCount;

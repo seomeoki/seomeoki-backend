@@ -36,13 +36,22 @@ public class NotificationService {
         if (recipientId == null || Objects.equals(recipientId, actorId)) {
             return;
         }
-        notificationRepository.upsert(recipientId, type.name(), actorId, targetType.name(), targetId, message);
+        notificationRepository.upsert(recipientId, type.name(), actorId, null, targetType.name(), targetId, message);
+    }
+
+    // 에이전트가 추천해 생기는 알림. 행위자는 에이전트 번호로 남긴다
+    @Transactional
+    public void notifyByAgent(Long recipientId, NotificationType type, Long agentId,
+            NotificationTargetType targetType, Long targetId) {
+        if (recipientId != null) {
+            notificationRepository.upsert(recipientId, type.name(), null, agentId, targetType.name(), targetId, null);
+        }
     }
 
     @Transactional
     public void notifyComment(Long recipientId, Long ownerId, Long commentId, boolean writtenByAgent) {
         if (recipientId != null && (writtenByAgent || !recipientId.equals(ownerId))) {
-            notificationRepository.upsert(recipientId, NotificationType.COMMENT.name(), ownerId,
+            notificationRepository.upsert(recipientId, NotificationType.COMMENT.name(), ownerId, null,
                     NotificationTargetType.COMMENT.name(), commentId, null);
         }
     }

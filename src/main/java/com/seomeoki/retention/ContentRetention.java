@@ -87,6 +87,8 @@ public class ContentRetention {
                         "update posts set used_recipe_id = null where used_recipe_id in (:ids)",
                         "update recipe_details set source_recipe_id = null where source_recipe_id in (:ids)",
                         "update posts set accepted_comment_id = null where id in (:ids)",
+                        "delete from upvotes where target_type = 'COMMENT' and target_id in (select id from comments where target_type = 'POST' and target_id in (:ids))",
+                        "delete from upvotes where target_type = 'POST' and target_id in (:ids)",
                         "delete from comments where target_type = 'POST' and target_id in (:ids)",
                         "delete from likes where post_id in (:ids)",
                         "delete from saves where post_id in (:ids)",
@@ -116,11 +118,14 @@ public class ContentRetention {
             jdbc.sql("""
                     update comments c set body = '' where status = 'DELETED' and deleted_at < :cutoff and body <> ''
                     """).param("cutoff", at).update();
-            return jdbc.sql("""
-                    delete from comments c where status = 'DELETED' and deleted_at < :cutoff
+            String purgeable = """
+                    from comments c where status = 'DELETED' and deleted_at < :cutoff
                       and not exists (select 1 from comments r where r.parent_id = c.id)
                       and not exists (select 1 from posts p where p.accepted_comment_id = c.id)
-                    """).param("cutoff", at).update();
+                    """;
+            jdbc.sql("delete from upvotes where target_type = 'COMMENT' and target_id in (select c.id " + purgeable + ")")
+                    .param("cutoff", at).update();
+            return jdbc.sql("delete " + purgeable).param("cutoff", at).update();
         });
         return deleted == null ? 0 : deleted;
     }

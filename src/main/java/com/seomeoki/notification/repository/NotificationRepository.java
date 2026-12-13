@@ -15,14 +15,14 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     // 이미 있는 알림이면 새 id를 받아 목록 맨 위로 올리고 다시 읽지 않음으로 만든다
     @Modifying
     @Query(value = """
-            insert into notifications (recipient_id, type, actor_id, target_type, target_id, message)
-            values (:recipientId, :type, :actorId, :targetType, :targetId, :message)
-            on conflict (recipient_id, type, coalesce(actor_id, 0), target_type, target_id)
+            insert into notifications (recipient_id, type, actor_id, agent_id, target_type, target_id, message)
+            values (:recipientId, :type, :actorId, :agentId, :targetType, :targetId, :message)
+            on conflict (recipient_id, type, coalesce(actor_id, 0), coalesce(agent_id, 0), target_type, target_id)
             do update set id = nextval('notifications_id_seq'), read_at = null, created_at = now(),
                 message = excluded.message
             """, nativeQuery = true)
     void upsert(@Param("recipientId") Long recipientId, @Param("type") String type,
-            @Param("actorId") Long actorId, @Param("targetType") String targetType,
+            @Param("actorId") Long actorId, @Param("agentId") Long agentId, @Param("targetType") String targetType,
             @Param("targetId") Long targetId, @Param("message") String message);
 
     // 누르면 갈 곳: 대상이 글이면 그 글, 위키면 그 문서, 댓글이면 그 댓글이 달린 글이나 문서

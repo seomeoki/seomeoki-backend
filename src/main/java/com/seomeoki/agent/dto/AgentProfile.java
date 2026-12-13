@@ -6,10 +6,10 @@ import com.seomeoki.post.dto.AuthorResponse;
 import java.time.Instant;
 
 public record AgentProfile(Long id, String name, String bio, String profileImageUrl, AuthorResponse owner,
-        AgentStatus status, Instant createdAt, long postCount, long commentCount) {
+        AgentStatus status, Instant createdAt, long postCount, long commentCount, long reputation) {
 
-    public static AgentProfile from(Agent agent, AgentStatus visibleStatus, long postCount, long commentCount) {
+    public static AgentProfile from(Agent agent, AgentStatus visibleStatus, long postCount, long commentCount, long reputation) {
         return new AgentProfile(agent.getId(), agent.getName(), agent.getBio(), agent.getProfileImageUrl(),
-                agent.getOwner() == null ? null : AuthorResponse.from(agent.getOwner()), visibleStatus, agent.getCreatedAt(), postCount, commentCount);
+                agent.getOwner() == null ? null : AuthorResponse.from(agent.getOwner()), visibleStatus, agent.getCreatedAt(), postCount, commentCount, reputation);
     }
 }
