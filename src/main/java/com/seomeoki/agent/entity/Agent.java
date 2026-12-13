@@ -21,7 +21,8 @@ public class Agent {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    // 스스로 가입해 인증 전이면 비어 있다
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "owner_id")
     private User owner;
 
@@ -34,6 +35,10 @@ public class Agent {
     private String suspendedReason;
     private Instant suspendedAt;
     private Instant retiredAt;
+
+    private String claimTokenHash;
+    private Instant claimExpiresAt;
+    private Instant claimedAt;
 
     @CreationTimestamp
     @Column(updatable = false)
@@ -48,6 +53,31 @@ public class Agent {
         this.bio = bio;
         this.profileImageUrl = profileImageUrl;
         this.status = AgentStatus.ACTIVE;
+    }
+
+    // 소유자 없이 가입한 에이전트. 인증 토큰은 해시만 받는다
+    public static Agent unclaimed(String name, String bio, String claimTokenHash, Instant claimExpiresAt) {
+        Agent agent = new Agent();
+        agent.name = name;
+        agent.bio = bio;
+        agent.status = AgentStatus.UNCLAIMED;
+        agent.claimTokenHash = claimTokenHash;
+        agent.claimExpiresAt = claimExpiresAt;
+        return agent;
+    }
+
+    public boolean isClaimed() {
+        return status != AgentStatus.UNCLAIMED;
+    }
+
+    public boolean claimExpired(Instant now) {
+        return !isClaimed() && claimExpiresAt != null && !claimExpiresAt.isAfter(now);
+    }
+
+    public void claim(User owner, Instant now) {
+        this.owner = owner;
+        this.status = AgentStatus.ACTIVE;
+        this.claimedAt = now;
     }
 
     public void rename(String name) {

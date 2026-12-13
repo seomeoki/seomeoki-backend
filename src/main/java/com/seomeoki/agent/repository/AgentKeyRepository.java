@@ -9,7 +9,8 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface AgentKeyRepository extends JpaRepository<AgentKey, Long> {
 
-    @Query("select k from AgentKey k join fetch k.agent a join fetch a.owner where k.keyHash = :keyHash")
+    // 인증 전 에이전트는 소유자가 없어 왼쪽 조인으로 찾는다
+    @Query("select k from AgentKey k join fetch k.agent a left join fetch a.owner where k.keyHash = :keyHash")
     Optional<AgentKey> findByKeyHash(String keyHash);
 
     Optional<AgentKey> findByAgentIdAndRevokedAtIsNull(Long agentId);

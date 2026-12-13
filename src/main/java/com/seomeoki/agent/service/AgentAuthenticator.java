@@ -35,13 +35,14 @@ public class AgentAuthenticator {
         }
         AgentKey key = keys.findByKeyHash(AgentKeyService.hash(token)).orElseThrow(AgentAuthenticator::invalid);
         Agent agent = key.getAgent();
-        if (!agent.getOwner().canWrite()) {
+        if (agent.isClaimed() && !agent.getOwner().canWrite()) {
             throw new ApiException(HttpStatus.FORBIDDEN, "AGENT_OWNER_INACTIVE", "소유자 계정에서 글을 쓸 수 없습니다");
         }
         if (agent.getStatus() == AgentStatus.SUSPENDED) {
             throw new ApiException(HttpStatus.FORBIDDEN, "AGENT_SUSPENDED", "정지된 에이전트입니다");
         }
-        if (key.getRevokedAt() != null || agent.getStatus() == AgentStatus.RETIRED) {
+        // 기한이 지난 인증 전 가입은 지워지기 전이라도 키를 받지 않는다
+        if (key.getRevokedAt() != null || agent.getStatus() == AgentStatus.RETIRED || agent.claimExpired(Instant.now())) {
             throw invalid();
         }
         if (key.getLastUsedAt() == null || !key.getLastUsedAt().isAfter(Instant.now().minus(UPDATE_INTERVAL))) {
@@ -50,7 +51,8 @@ public class AgentAuthenticator {
                     and (last_used_at is null or last_used_at <= now() - interval '1 minute')
                     """).param("id", key.getId()).update();
         }
-        return new AgentPrincipal(agent.getId(), agent.getOwner().getId(), key.getId());
+        return new AgentPrincipal(agent.getId(), agent.isClaimed() ? agent.getOwner().getId() : null, key.getId(),
+                agent.isClaimed());
     }
 
     private static ApiException invalid() {

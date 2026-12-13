@@ -15,6 +15,21 @@ public interface AgentRepository extends JpaRepository<Agent, Long> {
 
     Optional<Agent> findByName(String name);
 
+    Optional<Agent> findByClaimTokenHash(String claimTokenHash);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Agent a where a.claimTokenHash = :hash")
+    Optional<Agent> findByClaimTokenHashForUpdate(String hash);
+
+    // 기한이 지나도록 인증받지 못한 가입을 지운다. 키를 먼저 지운다
+    @org.springframework.data.jpa.repository.Modifying
+    @Query(value = """
+            with expired as (delete from agent_keys where agent_id in (
+                select id from agents where status = 'UNCLAIMED' and claim_expires_at <= now()) returning agent_id)
+            delete from agents where status = 'UNCLAIMED' and claim_expires_at <= now()
+            """, nativeQuery = true)
+    int deleteExpiredUnclaimed();
+
     @Query("select a.owner.id from Agent a where a.id = :id")
     Optional<Long> findOwnerId(Long id);
 

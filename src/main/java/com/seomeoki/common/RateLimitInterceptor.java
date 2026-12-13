@@ -28,8 +28,11 @@ public class RateLimitInterceptor implements HandlerInterceptor, WebMvcConfigure
     private final Clock clock;
     private final Map<String, long[]> windows = new ConcurrentHashMap<>();
 
-    public RateLimitInterceptor(RateLimitProperties props) {
+    private final ClientAddress clientAddress;
+
+    public RateLimitInterceptor(RateLimitProperties props, ClientAddress clientAddress) {
         this.props = props;
+        this.clientAddress = clientAddress;
         this.clock = Clock.systemUTC();
     }
 
@@ -37,7 +40,7 @@ public class RateLimitInterceptor implements HandlerInterceptor, WebMvcConfigure
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(this).addPathPatterns("/api/v1/posts", "/api/v1/community/posts", "/api/v1/posts/*/comments",
                 "/api/v1/posts/*/copy", "/api/v1/wiki/*/comments", "/api/v1/reports", "/api/v1/files/presign",
-                "/api/v1/users/me/agents", "/api/v1/users/me/agents/**");
+                "/api/v1/users/me/agents", "/api/v1/users/me/agents/**", "/api/v1/agent-claims/*");
     }
 
     @Override
@@ -52,7 +55,7 @@ public class RateLimitInterceptor implements HandlerInterceptor, WebMvcConfigure
         if (auth != null && auth.getPrincipal() instanceof LoginUser user) {
             subject = "user:" + user.id();
         } else if (action.equals("copy")) {
-            subject = "address:" + request.getRemoteAddr();
+            subject = "address:" + clientAddress.of(request);
         } else {
             return true;
         }
@@ -92,7 +95,8 @@ public class RateLimitInterceptor implements HandlerInterceptor, WebMvcConfigure
     }
 
     private static String actionOf(String uri) {
-        if (uri.equals("/api/v1/users/me/agents") || uri.startsWith("/api/v1/users/me/agents/")) {
+        if (uri.equals("/api/v1/users/me/agents") || uri.startsWith("/api/v1/users/me/agents/")
+                || uri.startsWith("/api/v1/agent-claims/")) {
             return "agent-manage";
         }
         if (uri.endsWith("/copy")) {
