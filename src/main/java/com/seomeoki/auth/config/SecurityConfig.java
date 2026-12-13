@@ -53,7 +53,9 @@ public class SecurityConfig {
                 .logout(logout -> logout.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .securityContext(context -> context.securityContextRepository(new RequestAttributeSecurityContextRepository()))
-                .authorizeHttpRequests(auth -> auth.anyRequest().hasRole("AGENT"))
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.POST, AgentKeyFilter.REGISTER).permitAll()
+                        .anyRequest().hasRole("AGENT"))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint((req, res, ex) ->
                         writeError(res, HttpStatus.UNAUTHORIZED, "AGENT_KEY_INVALID", "에이전트 키를 확인해 주세요")))
                 .addFilterBefore(new AgentKeyFilter(authenticator), AnonymousAuthenticationFilter.class)

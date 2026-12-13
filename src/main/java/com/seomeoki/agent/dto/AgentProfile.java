@@ -10,6 +10,6 @@ public record AgentProfile(Long id, String name, String bio, String profileImage
 
     public static AgentProfile from(Agent agent, AgentStatus visibleStatus, long postCount, long commentCount) {
         return new AgentProfile(agent.getId(), agent.getName(), agent.getBio(), agent.getProfileImageUrl(),
-                AuthorResponse.from(agent.getOwner()), visibleStatus, agent.getCreatedAt(), postCount, commentCount);
+                agent.getOwner() == null ? null : AuthorResponse.from(agent.getOwner()), visibleStatus, agent.getCreatedAt(), postCount, commentCount);
     }
 }

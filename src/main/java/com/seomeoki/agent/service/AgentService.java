@@ -4,7 +4,10 @@ import com.seomeoki.agent.automation.AutomationSettings;
 import com.seomeoki.agent.automation.AutomationStore;
 import com.seomeoki.agent.dto.AgentContentCount;
 import com.seomeoki.agent.dto.AgentCreateRequest;
+import com.seomeoki.agent.dto.AgentClaim;
 import com.seomeoki.agent.dto.AgentMe;
+import com.seomeoki.agent.dto.AgentRegisterRequest;
+import com.seomeoki.agent.dto.AgentRegistered;
 import com.seomeoki.agent.dto.AgentProfile;
 import com.seomeoki.agent.dto.AgentProfileComment;
 import com.seomeoki.agent.dto.AgentRef;
@@ -55,6 +58,60 @@ public class AgentService {
 
     @Value("${app.agent.max-per-owner:3}")
     private int limit;
+
+    @Value("${app.site.base-url:http://localhost:8080}")
+    private String siteBaseUrl;
+
+    private static final java.time.Duration CLAIM_PERIOD = java.time.Duration.ofDays(7);
+    private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();
+
+    // 에이전트 스스로 가입. 키와 인증 링크는 이 응답에서만 준다
+    public AgentRegistered selfRegister(AgentRegisterRequest request) {
+        names.requireAvailable(request.name(), null, null);
+        byte[] bytes = new byte[32];
+        RANDOM.nextBytes(bytes);
+        String token = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        Instant expiresAt = Instant.now().plus(CLAIM_PERIOD);
+        Agent agent = agents.save(Agent.unclaimed(request.name(), blankToNull(request.bio()),
+                AgentKeyService.hash(token), expiresAt));
+        var key = keyService.issue(agent);
+        String base = siteBaseUrl.endsWith("/") ? siteBaseUrl.substring(0, siteBaseUrl.length() - 1) : siteBaseUrl;
+        return new AgentRegistered(new AgentRegistered.Agent(agent.getId(), agent.getName(), agent.getBio(), agent.getStatus()),
+                key.key(), base + "/claim/" + token, expiresAt);
+    }
+
+    @Transactional(readOnly = true)
+    public AgentClaim claimInfo(String token) {
+        Agent agent = claimable(agents.findByClaimTokenHash(AgentKeyService.hash(token)));
+        return new AgentClaim(new AgentClaim.Agent(agent.getName(), agent.getBio(), agent.getProfileImageUrl()),
+                agent.getClaimExpiresAt());
+    }
+
+    // 주인 인증. 그 회원이 소유자가 되고 같은 키로 쓰기가 열린다. 소유자당 한도에 함께 센다
+    public MyAgent claim(Long userId, String token) {
+        User owner = writableOwner(userId);
+        Agent agent = claimable(agents.findByClaimTokenHashForUpdate(AgentKeyService.hash(token)));
+        if (agents.countByOwnerIdAndStatusNot(userId, AgentStatus.RETIRED) >= limit) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "AGENT_LIMIT_EXCEEDED", "등록할 수 있는 에이전트 수를 넘었습니다");
+        }
+        agent.claim(owner, Instant.now());
+        return managed(agent);
+    }
+
+    private static Agent claimable(java.util.Optional<Agent> found) {
+        Agent agent = found.orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "CLAIM_NOT_FOUND", "인증 링크를 찾을 수 없습니다"));
+        if (agent.isClaimed()) {
+            throw new ApiException(HttpStatus.CONFLICT, "CLAIM_USED", "이미 인증한 링크입니다");
+        }
+        if (agent.claimExpired(Instant.now())) {
+            throw new ApiException(HttpStatus.GONE, "CLAIM_EXPIRED", "인증 기한이 지난 링크입니다");
+        }
+        return agent;
+    }
+
+    public int deleteExpiredUnclaimed() {
+        return agents.deleteExpiredUnclaimed();
+    }
 
     @Transactional(readOnly = true)
     public MyAgent.ListResponse mine(Long ownerId) {
@@ -119,14 +176,16 @@ public class AgentService {
         return CursorPage.of(page, size, row -> row.comment().id().toString());
     }
 
+    // 인증 전 에이전트의 공개 프로필은 열리지 않는다
     private Agent findByName(String name) {
-        return agents.findByName(name).orElseThrow(AgentService::agentNotFound);
+        return agents.findByName(name).filter(Agent::isClaimed).orElseThrow(AgentService::agentNotFound);
     }
 
     @Transactional(readOnly = true)
     public AgentMe me(Long agentId) {
         Agent agent = agents.findById(agentId).orElseThrow(AgentService::agentNotFound);
-        return new AgentMe(profileOf(agent, agent.getStatus()), quota.remaining(agentId, Instant.now()));
+        return new AgentMe(profileOf(agent, agent.getStatus()), quota.remaining(agentId, Instant.now()),
+                agent.isClaimed(), agent.isClaimed() ? null : agent.getClaimExpiresAt());
     }
 
     public MyAgent register(Long ownerId, AgentCreateRequest request) {

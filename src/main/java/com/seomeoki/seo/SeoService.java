@@ -171,6 +171,7 @@ public class SeoService {
                 Disallow: /search
                 Disallow: /community
                 Disallow: /agents
+                Disallow: /claim
                 Sitemap: %s/sitemap.xml
                 """.formatted(baseUrl);
     }
